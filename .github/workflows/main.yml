@@ -10,10 +10,16 @@ permissions:
   contents: write
 
 env:
-  PLUGIN_NAME: projectflow
-
+  PLUGIN_NAME: ${{ github.event.repository.name }}
 jobs:
+  analyze:
+    uses: ./.github/workflows/analyze.yml
+    permissions:
+      contents: read
+    secrets: inherit
+
   build-release:
+    needs: analyze
     runs-on: ubuntu-latest
 
     steps:

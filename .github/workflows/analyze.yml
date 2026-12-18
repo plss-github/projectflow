@@ -1,0 +1,246 @@
+# .github/workflows/analyze.yml
+name: Análise do Plugin
+
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  PLUGIN_NAME: ${{ github.event.repository.name }}
+
+concurrency:
+  group: analyze-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Configurar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+          coverage: none
+
+      # ---------- 1. Sintaxe ----------
+      - name: Lint PHP
+        id: lint
+        run: |
+          errors=0
+          while IFS= read -r -d '' f; do
+            if ! out=$(php -l "$f" 2>&1); then
+              echo "::error file=$f::$out"
+              errors=$((errors+1))
+            fi
+          done < <(find . -name '*.php' -not -path './vendor/*' -not -path './.git/*' -print0)
+          echo "Arquivos com erro de sintaxe: $errors"
+          [ "$errors" -eq 0 ]
+
+      # ---------- 2. Padrão de código (PSR-12, o mesmo do GLPI 11) ----------
+      # O pacote glpi-project/coding-standard (0.7.x) é o padrão antigo do GLPI 9/10 (3 espaços de
+      # indentação); o GLPI 11 usa PSR-12. Tamanho de linha e efeitos colaterais de arquivo (setup.php
+      # define constantes e funções; métodos como post_addItem e pre_deleteItem são nomes fixos do GLPI) ficam de fora.
+      - name: PHPCS (PSR-12)
+        id: phpcs
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          composer init --no-interaction --name=ci/tools >/dev/null
+          composer require --no-interaction --quiet squizlabs/php_codesniffer
+          cd "$GITHUB_WORKSPACE"
+          # Violações de estilo não reprovam o job: viram aviso (exit 0)
+          if "$RUNNER_TEMP/tools/vendor/bin/phpcs" \
+            --standard=PSR12 --exclude=Generic.Files.LineLength,PSR1.Files.SideEffects,PSR1.Methods.CamelCapsMethodName \
+            --extensions=php --ignore=vendor,node_modules \
+            --report=summary . > "$RUNNER_TEMP/phpcs.txt"; then
+            cat "$RUNNER_TEMP/phpcs.txt"
+            echo "result=success" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/phpcs.txt"
+            echo "::warning title=PHPCS::Violações do padrão PSR-12 encontradas (veja o log do passo). Corrija com phpcbf."
+            echo "result=warning" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ---------- 3. Segurança ----------
+      # 3a. Todo endpoint (front/ e ajax/) precisa exigir autenticação ou direito.
+      - name: Controle de acesso dos endpoints
+        id: access
+        run: bash .github/scripts/check-endpoints.sh .
+
+      # 3b. Taint analysis (Psalm): rastreia $_GET/$_POST até SQL e HTML sem tratamento.
+      #     Usa o código do GLPI 11 só como referência de tipos; nada é instalado nem executado.
+      - name: Taint analysis (Psalm)
+        id: taint
+        run: |
+          set -u
+          git clone --quiet --depth 1 --branch 11.0/bugfixes https://github.com/glpi-project/glpi.git "$RUNNER_TEMP/glpi"
+
+          # O GLPI não anota os métodos de SQL como "sink"; sem isso o Psalm não flagra SQL injection.
+          python3 - "$RUNNER_TEMP/glpi/src/DBmysql.php" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          for sig in ("public function query($query)", "public function doQuery($query)", "public function doQueryOrDie($query, $message = '')"):
+              if sig not in s:
+                  print("::warning title=Psalm::assinatura não encontrada no GLPI (SQL sink não aplicado): " + sig)
+                  continue
+              s = s.replace(sig, "/** @psalm-taint-sink sql $query */\n    " + sig, 1)
+          open(p, "w").write(s)
+          PY
+
+          mkdir -p "$RUNNER_TEMP/psalm" && cd "$RUNNER_TEMP/psalm"
+          composer init --no-interaction --name=ci/psalm >/dev/null
+          composer require --no-interaction --quiet vimeo/psalm
+
+          W="$GITHUB_WORKSPACE"
+          # Só inclui o que existe no plugin (nem todo plugin tem ajax/, inc/ etc.)
+          project=""
+          for d in ajax front src inc; do
+            [ -d "$W/$d" ] && project="$project<directory name=\"$W/$d\"/>"
+          done
+          for f in setup.php hook.php; do
+            [ -f "$W/$f" ] && project="$project<file name=\"$W/$f\"/>"
+          done
+          [ -n "$project" ] || { echo "::error title=Psalm::Nenhum arquivo PHP do plugin encontrado"; exit 1; }
+
+          cat > "$RUNNER_TEMP/psalm.xml" <<XML
+          <?xml version="1.0"?>
+          <psalm errorLevel="8" findUnusedCode="false" findUnusedBaselineEntry="false" resolveFromConfigFile="false" cacheDirectory="$RUNNER_TEMP/psalm-cache">
+            <projectFiles>$project</projectFiles>
+            <extraFiles>
+              <directory name="$RUNNER_TEMP/glpi/src"/>
+              <directory name="$RUNNER_TEMP/glpi/inc"/>
+            </extraFiles>
+            <issueHandlers>
+              <UndefinedClass errorLevel="suppress"/>
+              <UndefinedFunction errorLevel="suppress"/>
+              <UndefinedConstant errorLevel="suppress"/>
+              <UndefinedGlobalVariable errorLevel="suppress"/>
+              <MissingFile errorLevel="suppress"/>
+              <!-- Ruído sem relação com taint: classes Symfony do GLPI não carregadas,
+                   "global DB" em arquivo de entrada e estilo (#[Override]) -->
+              <MissingDependency errorLevel="suppress"/>
+              <InvalidThrow errorLevel="suppress"/>
+              <InvalidGlobal errorLevel="suppress"/>
+              <MissingOverrideAttribute errorLevel="suppress"/>
+            </issueHandlers>
+            <globals>
+              <var name="DB" type="DBmysql"/>
+            </globals>
+          </psalm>
+          XML
+
+          cd "$W"
+          rc=0
+          php -d memory_limit=3G "$RUNNER_TEMP/psalm/vendor/bin/psalm" \
+            --config="$RUNNER_TEMP/psalm.xml" --taint-analysis --no-progress --threads=2 \
+            --output-format=github --report="$RUNNER_TEMP/psalm.json" || rc=$?
+
+          # 0 = sem achados | 2 = achados (aviso até calibrar) | outro = falha de execução
+          case "$rc" in
+            0) echo "result=success" >> "$GITHUB_OUTPUT" ;;
+            2) echo "result=warning" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error title=Psalm::Falha ao executar o Psalm (código $rc)"; exit 1 ;;
+          esac
+
+      # ---------- 4. Estrutura do plugin ----------
+      - name: Validar estrutura
+        id: structure
+        run: |
+          fail=0
+          for f in setup.php hook.php; do
+            [ -f "$f" ] || { echo "::error::$f não encontrado"; fail=1; }
+          done
+          grep -qP "'PLUGIN_\w*_VERSION'\s*,\s*'[^']+'" setup.php \
+            || { echo "::error::Constante PLUGIN_*_VERSION não encontrada em setup.php"; fail=1; }
+          exit $fail
+
+      # ---------- Notificação ----------
+      - name: Notificar Discord
+        if: always()
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          LINT: ${{ steps.lint.outcome }}
+          PHPCS: ${{ steps.phpcs.outputs.result || steps.phpcs.outcome }}
+          ACCESS: ${{ steps.access.outcome }}
+          TAINT: ${{ steps.taint.outputs.result || steps.taint.outcome }}
+          STRUCTURE: ${{ steps.structure.outcome }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo "DISCORD_WEBHOOK_URL não configurado, pulando."; exit 0; fi
+
+          icon() { case "$1" in success) echo "✅";; failure) echo "❌";; skipped) echo "⏭️";; *) echo "⚠️";; esac; }
+
+          if [ "$LINT" = success ] && [ "$PHPCS" = success ] && [ "$ACCESS" = success ] && [ "$TAINT" = success ] && [ "$STRUCTURE" = success ]; then
+            color=3066993;  title="✅ Análise OK — $PLUGIN_NAME"
+          elif [ "$LINT" = failure ] || [ "$STRUCTURE" = failure ] || [ "$ACCESS" = failure ] || [ "$TAINT" = failure ]; then
+            color=15158332; title="❌ Análise com problemas — $PLUGIN_NAME"
+          else
+            color=16776960; title="⚠️ Análise com avisos — $PLUGIN_NAME"
+          fi
+
+          # Mensagem do commit (funciona também em execução manual)
+          msg=$(git log -1 --format=%s 2>/dev/null | cut -c1-200)
+          [ -n "$msg" ] || msg="(sem mensagem)"
+
+          # Detalhes de cada verificação
+          phpcs_detail=""
+          if [ -f "$RUNNER_TEMP/phpcs.txt" ]; then
+            n=$(grep -oE 'A TOTAL OF [0-9]+ ERRORS?' "$RUNNER_TEMP/phpcs.txt" | grep -oE '[0-9]+' || true)
+            f=$(grep -oE 'IN [0-9]+ FILES?' "$RUNNER_TEMP/phpcs.txt" | grep -oE '[0-9]+' || true)
+            [ -n "$n" ] && phpcs_detail=" — $n violações em $f arquivos"
+          fi
+          taint_detail=""
+          if [ -f "$RUNNER_TEMP/psalm.json" ]; then
+            t=$(jq '[.[] | select(.severity == "error")] | length' "$RUNNER_TEMP/psalm.json" 2>/dev/null || true)
+            [ -n "$t" ] && [ "$t" != "0" ] && taint_detail=" — $t achado(s)"
+          fi
+          results="$(icon "$LINT") **Sintaxe PHP**
+          $(icon "$PHPCS") **Padrão de código PSR-12 (PHPCS)**$phpcs_detail
+          $(icon "$ACCESS") **Acesso aos endpoints**
+          $(icon "$TAINT") **Taint analysis (Psalm)**$taint_detail
+          $(icon "$STRUCTURE") **Estrutura**"
+          results=$(echo "$results" | sed 's/^ *//')
+
+          case "$EVENT" in
+            pull_request) origem="Pull request" ;;
+            workflow_dispatch) origem="Execução manual" ;;
+            *) origem="Push" ;;
+          esac
+
+          payload=$(jq -n \
+            --arg title "$title" --arg url "$RUN_URL" --argjson color "$color" \
+            --arg repo "$REPO" --arg branch "$BRANCH" --arg actor "$ACTOR" \
+            --arg sha "${SHA:0:7}" --arg curl "$COMMIT_URL" --arg msg "$msg" \
+            --arg results "$results" --arg origem "$origem" \
+            --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{embeds:[{
+               title:$title, url:$url, color:$color,
+               description:("[`" + $sha + "`](" + $curl + ") " + $msg),
+               fields:[
+                 {name:"Resultados", value:$results},
+                 {name:"Branch", value:("`" + $branch + "`"), inline:true},
+                 {name:"Autor", value:$actor, inline:true},
+                 {name:"Origem", value:$origem, inline:true}
+               ],
+               footer:{text:$repo}, timestamp:$ts
+             }]}')
+
+          curl -sS -f -H "Content-Type: application/json" -d "$payload" "$WEBHOOK"
