@@ -14,9 +14,13 @@ class WorklogService
     {
         global $DB;
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !$DB->tableExists(self::TABLE)) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $minutes = $this->minutesFromInput($input);
-        if ($minutes <= 0 || $minutes > 24 * 60) return false;
+        if ($minutes <= 0 || $minutes > 24 * 60) {
+            return false;
+        }
         $workDate = $this->dateOnly($input['work_date'] ?? date('Y-m-d')) ?? date('Y-m-d');
         $comment = mb_substr(trim(strip_tags((string) ($input['comment'] ?? ''))), 0, 4000);
         $ok = $DB->insert(self::TABLE, [
@@ -24,7 +28,9 @@ class WorklogService
             'users_id' => (int) Session::getLoginUserID(), 'work_type' => 'execution', 'work_date' => $workDate,
             'minutes' => $minutes, 'comment' => $comment, 'date_creation' => date('Y-m-d H:i:s'),
         ]);
-        if (!$ok) return false;
+        if (!$ok) {
+            return false;
+        }
         $id = (int) $DB->insertId();
         $this->syncTaskEffectiveDuration($taskId);
         return $id;
@@ -33,7 +39,9 @@ class WorklogService
     public function syncMeetingLog(int $projectId, int $meetingId, int $userId, string $date, int $minutes, string $comment, int $taskId = 0): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return false;
+        if (!$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $data = ['projects_id' => $projectId, 'projecttasks_id' => max(0, $taskId), 'meetings_id' => $meetingId, 'users_id' => $userId, 'work_type' => 'meeting', 'work_date' => $date, 'minutes' => max(0, $minutes), 'comment' => mb_substr(trim(strip_tags($comment)), 0, 4000)];
         $where = ['meetings_id' => $meetingId, 'work_type' => 'meeting'];
         $previousTask = (int) ($DB->request(['SELECT' => ['projecttasks_id'], 'FROM' => self::TABLE, 'WHERE' => $where, 'LIMIT' => 1])->current()['projecttasks_id'] ?? 0);
@@ -44,7 +52,9 @@ class WorklogService
             $ok = (bool) $DB->insert(self::TABLE, $data);
         }
         if ($ok) {
-            foreach (array_unique(array_filter([$previousTask, max(0, $taskId)])) as $affected) $this->syncTaskEffectiveDuration((int) $affected);
+            foreach (array_unique(array_filter([$previousTask, max(0, $taskId)])) as $affected) {
+                $this->syncTaskEffectiveDuration((int) $affected);
+            }
         }
         return $ok;
     }
@@ -52,7 +62,9 @@ class WorklogService
     public function deleteMeetingLog(int $meetingId): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return false;
+        if (!$DB->tableExists(self::TABLE)) {
+            return false;
+        }
 
         $criteria = ['meetings_id' => $meetingId, 'work_type' => 'meeting'];
         $exists = false;
@@ -63,11 +75,15 @@ class WorklogService
 
         // Meetings created by older releases may not have a synchronized worklog.
         // Treat that legacy state as already clean so the meeting can still be removed.
-        if (!$exists) return true;
+        if (!$exists) {
+            return true;
+        }
 
         $taskId = (int) ($DB->request(['SELECT' => ['projecttasks_id'], 'FROM' => self::TABLE, 'WHERE' => $criteria, 'LIMIT' => 1])->current()['projecttasks_id'] ?? 0);
         $ok = (bool) $DB->delete(self::TABLE, $criteria);
-        if ($ok) $this->syncTaskEffectiveDuration($taskId);
+        if ($ok) {
+            $this->syncTaskEffectiveDuration($taskId);
+        }
         return $ok;
     }
 
@@ -75,9 +91,13 @@ class WorklogService
     {
         global $DB;
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canViewItem() || !$DB->tableExists(self::TABLE)) return [];
+        if (!$task->getFromDB($taskId) || !$task->canViewItem() || !$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $items = [];
-        foreach ($DB->request(['FROM' => self::TABLE, 'WHERE' => ['projecttasks_id' => $taskId, 'work_type' => 'execution'], 'ORDERBY' => ['work_date DESC', 'id DESC'], 'LIMIT' => max(1, min($limit, 500))]) as $row) $items[] = $this->normalize($row, $task->canUpdateItem());
+        foreach ($DB->request(['FROM' => self::TABLE, 'WHERE' => ['projecttasks_id' => $taskId, 'work_type' => 'execution'], 'ORDERBY' => ['work_date DESC', 'id DESC'], 'LIMIT' => max(1, min($limit, 500))]) as $row) {
+            $items[] = $this->normalize($row, $task->canUpdateItem());
+        }
         return $items;
     }
 
@@ -85,12 +105,20 @@ class WorklogService
     {
         global $DB;
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$DB->tableExists(self::TABLE)) return [];
+        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $where = ['projects_id' => $projectId];
-        if ($start) $where[] = ['work_date' => ['>=', $start]];
-        if ($end) $where[] = ['work_date' => ['<=', $end]];
+        if ($start) {
+            $where[] = ['work_date' => ['>=', $start]];
+        }
+        if ($end) {
+            $where[] = ['work_date' => ['<=', $end]];
+        }
         $items = [];
-        foreach ($DB->request(['FROM' => self::TABLE, 'WHERE' => $where, 'ORDERBY' => ['work_date DESC', 'id DESC'], 'LIMIT' => max(1, min($limit, 1000))]) as $row) $items[] = $this->normalize($row, $project->can($projectId, UPDATE));
+        foreach ($DB->request(['FROM' => self::TABLE, 'WHERE' => $where, 'ORDERBY' => ['work_date DESC', 'id DESC'], 'LIMIT' => max(1, min($limit, 1000))]) as $row) {
+            $items[] = $this->normalize($row, $project->can($projectId, UPDATE));
+        }
         return $items;
     }
 
@@ -107,8 +135,12 @@ class WorklogService
         }
 
         $where = ['projects_id' => $projectId];
-        if ($start) $where[] = ['work_date' => ['>=', $start]];
-        if ($end) $where[] = ['work_date' => ['<=', $end]];
+        if ($start) {
+            $where[] = ['work_date' => ['>=', $start]];
+        }
+        if ($end) {
+            $where[] = ['work_date' => ['<=', $end]];
+        }
 
         // Do not reuse getForProject() here: that method intentionally caps rows for UI
         // rendering, while project totals must account for every persisted worklog.
@@ -136,16 +168,28 @@ class WorklogService
     public function delete(int $id, int $taskId): bool
     {
         global $DB;
-        if ($id <= 0 || $taskId <= 0 || !$DB->tableExists(self::TABLE)) return false;
+        if ($id <= 0 || $taskId <= 0 || !$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $it = $DB->request(['FROM' => self::TABLE, 'WHERE' => ['id' => $id, 'projecttasks_id' => $taskId], 'LIMIT' => 1]);
-        if (!$it->count()) return false;
+        if (!$it->count()) {
+            return false;
+        }
         $row = $it->current();
-        if (($row['work_type'] ?? 'execution') !== 'execution' || (int) ($row['meetings_id'] ?? 0) > 0) return false;
-        if ((int) $row['users_id'] !== (int) Session::getLoginUserID() && !Session::haveRight('config', UPDATE)) return false;
+        if (($row['work_type'] ?? 'execution') !== 'execution' || (int) ($row['meetings_id'] ?? 0) > 0) {
+            return false;
+        }
+        if ((int) $row['users_id'] !== (int) Session::getLoginUserID() && !Session::haveRight('config', UPDATE)) {
+            return false;
+        }
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         $ok = (bool) $DB->delete(self::TABLE, ['id' => $id, 'projecttasks_id' => $taskId, 'work_type' => 'execution']);
-        if ($ok) $this->syncTaskEffectiveDuration($taskId);
+        if ($ok) {
+            $this->syncTaskEffectiveDuration($taskId);
+        }
         return $ok;
     }
 
@@ -153,23 +197,37 @@ class WorklogService
     public function update(int $id, int $taskId, array $input): bool
     {
         global $DB;
-        if ($id <= 0 || $taskId <= 0 || !$DB->tableExists(self::TABLE)) return false;
+        if ($id <= 0 || $taskId <= 0 || !$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $it = $DB->request(['FROM' => self::TABLE, 'WHERE' => ['id' => $id, 'projecttasks_id' => $taskId], 'LIMIT' => 1]);
-        if (!$it->count()) return false;
+        if (!$it->count()) {
+            return false;
+        }
         $row = $it->current();
-        if (($row['work_type'] ?? 'execution') !== 'execution' || (int) ($row['meetings_id'] ?? 0) > 0) return false;
-        if ((int) $row['users_id'] !== (int) Session::getLoginUserID() && !Session::haveRight('config', UPDATE)) return false;
+        if (($row['work_type'] ?? 'execution') !== 'execution' || (int) ($row['meetings_id'] ?? 0) > 0) {
+            return false;
+        }
+        if ((int) $row['users_id'] !== (int) Session::getLoginUserID() && !Session::haveRight('config', UPDATE)) {
+            return false;
+        }
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         $minutes = $this->minutesFromInput($input);
-        if ($minutes <= 0 || $minutes > 24 * 60) return false;
+        if ($minutes <= 0 || $minutes > 24 * 60) {
+            return false;
+        }
         $data = [
             'work_date' => $this->dateOnly($input['work_date'] ?? $row['work_date']) ?? $row['work_date'],
             'minutes' => $minutes,
             'comment' => mb_substr(trim(strip_tags((string) ($input['comment'] ?? $row['comment'] ?? ''))), 0, 4000),
         ];
         $ok = (bool) $DB->update(self::TABLE, $data, ['id' => $id, 'projecttasks_id' => $taskId, 'work_type' => 'execution']);
-        if ($ok) $this->syncTaskEffectiveDuration($taskId);
+        if ($ok) {
+            $this->syncTaskEffectiveDuration($taskId);
+        }
         return $ok;
     }
 
@@ -180,14 +238,18 @@ class WorklogService
     public function getTaskTotals(int $projectId): array
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return [];
+        if (!$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $out = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['projecttasks_id', 'work_type', 'SUM' => 'minutes AS total'],
             'FROM' => self::TABLE,
             'WHERE' => ['projects_id' => $projectId, 'projecttasks_id' => ['>', 0]],
             'GROUPBY' => ['projecttasks_id', 'work_type'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $taskId = (int) $row['projecttasks_id'];
             $out[$taskId] ??= ['execution_minutes' => 0, 'meeting_minutes' => 0];
             $key = ($row['work_type'] ?? 'execution') === 'meeting' ? 'meeting_minutes' : 'execution_minutes';
@@ -211,17 +273,23 @@ class WorklogService
     public function syncTaskEffectiveDuration(int $taskId): void
     {
         global $DB;
-        if ($taskId <= 0 || !$DB->tableExists(self::TABLE)) return;
+        if ($taskId <= 0 || !$DB->tableExists(self::TABLE)) {
+            return;
+        }
         $row = $DB->request(['SELECT' => ['SUM' => 'minutes AS total'], 'FROM' => self::TABLE, 'WHERE' => ['projecttasks_id' => $taskId]])->current();
         $seconds = max(0, (int) ($row['total'] ?? 0)) * 60;
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || (int) ($task->fields['effective_duration'] ?? 0) === $seconds) return;
+        if (!$task->getFromDB($taskId) || (int) ($task->fields['effective_duration'] ?? 0) === $seconds) {
+            return;
+        }
         $task->update(['id' => $taskId, 'effective_duration' => $seconds]);
     }
 
     public static function formatMinutes(int $minutes): string
     {
-        $minutes = max(0, $minutes); $h = intdiv($minutes, 60); $m = $minutes % 60;
+        $minutes = max(0, $minutes);
+        $h = intdiv($minutes, 60);
+        $m = $minutes % 60;
         return $m ? sprintf('%dh%02d', $h, $m) : sprintf('%dh', $h);
     }
 
@@ -238,7 +306,9 @@ class WorklogService
 
     private function minutesFromInput(array $input): int
     {
-        if (isset($input['minutes_total'])) return max(0, (int) $input['minutes_total']);
+        if (isset($input['minutes_total'])) {
+            return max(0, (int) $input['minutes_total']);
+        }
         $hours = max(0.0, (float) str_replace(',', '.', (string) ($input['hours'] ?? 0)));
         $extra = max(0, min(59, (int) ($input['minutes'] ?? 0)));
         return (int) round($hours * 60) + $extra;
@@ -246,6 +316,10 @@ class WorklogService
 
     private function dateOnly(mixed $value): ?string
     {
-        $v = trim((string) $value); if ($v === '') return null; $ts = strtotime($v); return $ts ? date('Y-m-d', $ts) : null;
+        $v = trim((string) $value);
+        if ($v === '') {
+            return null;
+        } $ts = strtotime($v);
+        return $ts ? date('Y-m-d', $ts) : null;
     }
 }

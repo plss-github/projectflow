@@ -30,8 +30,11 @@ class TasksController
             $stats['finished'] += (int) !empty($task['state']['is_finished']);
             if (!empty($task['plan_end_ts']) && empty($task['state']['is_finished'])) {
                 $due = (int) $task['plan_end_ts'];
-                if ($due >= $todayStart && $due <= $todayEnd) $stats['today']++;
-                elseif ($due > $todayEnd && $due <= $next7End) $stats['next7']++;
+                if ($due >= $todayStart && $due <= $todayEnd) {
+                    $stats['today']++;
+                } elseif ($due > $todayEnd && $due <= $next7End) {
+                    $stats['next7']++;
+                }
             }
             $projectId = (int) $task['projects_id'];
             $projects[$projectId] = [

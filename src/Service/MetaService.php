@@ -14,22 +14,34 @@ class MetaService
     /** hours = horas; money = custo financeiro; both = horas valorizadas (valor/hora) + custos avulsos. */
     public const COST_MODES = ['hours', 'money', 'both'];
 
-    public static function costModeHasHours(string $mode): bool { return $mode === 'hours' || $mode === 'both'; }
-    public static function costModeHasMoney(string $mode): bool { return $mode === 'money' || $mode === 'both'; }
+    public static function costModeHasHours(string $mode): bool
+    {
+        return $mode === 'hours' || $mode === 'both';
+    }
+    public static function costModeHasMoney(string $mode): bool
+    {
+        return $mode === 'money' || $mode === 'both';
+    }
 
     /** Accepts "150", "150.5", "150,50" and "1.234,56". */
     public static function parseMoney(mixed $value): float
     {
         $v = trim(str_replace(['R$', ' '], '', (string) $value));
-        if ($v === '') return 0.0;
-        if (str_contains($v, ',')) $v = str_replace(['.', ','], ['', '.'], $v);
+        if ($v === '') {
+            return 0.0;
+        }
+        if (str_contains($v, ',')) {
+            $v = str_replace(['.', ','], ['', '.'], $v);
+        }
         return max(0.0, min(99999999.99, round((float) $v, 2)));
     }
 
     private function ensureHourRateColumn(): void
     {
         static $checked = false;
-        if ($checked) return;
+        if ($checked) {
+            return;
+        }
         $checked = true;
         global $DB;
         if ($DB->tableExists(self::PROJECT_META) && !$DB->fieldExists(self::PROJECT_META, 'hour_rate')) {
@@ -47,7 +59,9 @@ class MetaService
             'health' => 'auto', 'risk_level' => 'normal', 'portfolio' => '', 'sponsor' => '', 'objective' => '',
             'execution_mode' => 'direct', 'cost_mode' => 'hours', 'hours_budget_minutes' => 0, 'hour_rate' => 0,
         ];
-        if (!$DB->tableExists(self::PROJECT_META)) return $defaults;
+        if (!$DB->tableExists(self::PROJECT_META)) {
+            return $defaults;
+        }
         $this->ensureHourRateColumn();
         $it = $DB->request(['FROM' => self::PROJECT_META, 'WHERE' => ['projects_id' => $projectId], 'LIMIT' => 1]);
         return $it->count() ? array_merge($defaults, $it->current()) : $defaults;
@@ -56,10 +70,19 @@ class MetaService
     /** Parses a stored list of state ids ("1,4,7" or an array). Empty = every state. */
     public static function parseStateIds(mixed $value): array
     {
-        if (is_string($value)) $value = $value === '' ? [] : explode(',', $value);
-        if (!is_array($value)) return [];
+        if (is_string($value)) {
+            $value = $value === '' ? [] : explode(',', $value);
+        }
+        if (!is_array($value)) {
+            return [];
+        }
         $ids = [];
-        foreach ($value as $id) { $id = (int) $id; if ($id > 0 && !in_array($id, $ids, true)) $ids[] = $id; }
+        foreach ($value as $id) {
+            $id = (int) $id;
+            if ($id > 0 && !in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
         return $ids;
     }
 
@@ -69,7 +92,9 @@ class MetaService
         $ids = self::parseStateIds($value);
         $all = array_map(static fn(array $s): int => (int) $s['id'], (new ReferenceService())->getProjectStates());
         $ids = array_values(array_intersect($ids, $all));
-        if (count($ids) === count($all)) $ids = [];
+        if (count($ids) === count($all)) {
+            $ids = [];
+        }
         sort($ids);
         return $ids;
     }
@@ -78,8 +103,12 @@ class MetaService
     public function normalizeStateList(mixed $value, int $mustInclude = 0): string
     {
         $wanted = self::parseStateIds($value);
-        if (!$wanted) return '';
-        if ($mustInclude > 0 && !in_array($mustInclude, $wanted, true)) $wanted[] = $mustInclude;
+        if (!$wanted) {
+            return '';
+        }
+        if ($mustInclude > 0 && !in_array($mustInclude, $wanted, true)) {
+            $wanted[] = $mustInclude;
+        }
         $all = array_map(static fn(array $s): int => (int) $s['id'], (new ReferenceService())->getProjectStates());
         $ids = array_values(array_filter($all, static fn(int $id): bool => in_array($id, $wanted, true)));
         return (!$ids || count($ids) === count($all)) ? '' : implode(',', $ids);
@@ -88,7 +117,9 @@ class MetaService
     private function ensureAllowedStatesColumn(): void
     {
         static $checked = false;
-        if ($checked) return;
+        if ($checked) {
+            return;
+        }
         $checked = true;
         global $DB;
         if ($DB->tableExists(self::TASK_META) && !$DB->fieldExists(self::TASK_META, 'allowed_states')) {
@@ -99,7 +130,9 @@ class MetaService
     public function getForProjects(array $projectIds): array
     {
         global $DB;
-        if (!$projectIds || !$DB->tableExists(self::PROJECT_META)) return [];
+        if (!$projectIds || !$DB->tableExists(self::PROJECT_META)) {
+            return [];
+        }
         $this->ensureHourRateColumn();
         $result = [];
         foreach ($DB->request(['FROM' => self::PROJECT_META, 'WHERE' => ['projects_id' => array_values(array_unique(array_map('intval', $projectIds)))]]) as $row) {
@@ -111,7 +144,9 @@ class MetaService
     public function save(int $projectId, array $input): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::PROJECT_META)) return false;
+        if (!$DB->tableExists(self::PROJECT_META)) {
+            return false;
+        }
         $current = $this->getForProject($projectId);
         $health = (string) ($input['health'] ?? $current['health']);
         $risk = (string) ($input['risk_level'] ?? $current['risk_level']);
@@ -146,10 +181,14 @@ class MetaService
             'requester_users_id' => 0, 'priority' => 3, 'attention' => 0, 'attention_note' => '', 'reminder_at' => null,
             'reminder_email' => 1, 'reminder_browser' => 1, 'reminder_sent_at' => null, 'reminder_attempts' => 0, 'allowed_states' => '',
         ];
-        if (!$DB->tableExists(self::TASK_META)) return $defaults;
+        if (!$DB->tableExists(self::TASK_META)) {
+            return $defaults;
+        }
         $this->ensureAllowedStatesColumn();
         $it = $DB->request(['FROM' => self::TASK_META, 'WHERE' => ['projecttasks_id' => $taskId], 'LIMIT' => 1]);
-        if (!$it->count()) return $defaults;
+        if (!$it->count()) {
+            return $defaults;
+        }
         $row = array_merge($defaults, $it->current());
         $row['priority'] = max(1, min(6, (int) $row['priority']));
         $row['attention'] = (int) !empty($row['attention']);
@@ -161,7 +200,9 @@ class MetaService
     public function getTaskMetas(array $taskIds): array
     {
         global $DB;
-        if (!$taskIds || !$DB->tableExists(self::TASK_META)) return [];
+        if (!$taskIds || !$DB->tableExists(self::TASK_META)) {
+            return [];
+        }
         $this->ensureAllowedStatesColumn();
         $result = [];
         foreach ($DB->request(['FROM' => self::TASK_META, 'WHERE' => ['projecttasks_id' => array_values(array_unique(array_map('intval', $taskIds)))]]) as $row) {
@@ -186,7 +227,9 @@ class MetaService
     public function saveTaskMeta(int $taskId, array $input): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::TASK_META)) return false;
+        if (!$DB->tableExists(self::TASK_META)) {
+            return false;
+        }
         $current = $this->getTaskMeta($taskId);
         $reminder = array_key_exists('reminder_at', $input) ? $this->date($input['reminder_at']) : $current['reminder_at'];
         $changedReminder = (string) ($current['reminder_at'] ?? '') !== (string) ($reminder ?? '');
@@ -213,24 +256,35 @@ class MetaService
         return (bool) $DB->insert(self::TASK_META, $data);
     }
 
-    public function getTaskPriority(int $taskId): int { return (int) $this->getTaskMeta($taskId)['priority']; }
+    public function getTaskPriority(int $taskId): int
+    {
+        return (int) $this->getTaskMeta($taskId)['priority'];
+    }
 
     public function getTaskPriorities(array $taskIds): array
     {
         $out = [];
-        foreach ($this->getTaskMetas($taskIds) as $id => $meta) $out[$id] = (int) $meta['priority'];
+        foreach ($this->getTaskMetas($taskIds) as $id => $meta) {
+            $out[$id] = (int) $meta['priority'];
+        }
         return $out;
     }
 
-    public function saveTaskPriority(int $taskId, mixed $priority): bool { return $this->saveTaskMeta($taskId, ['priority' => $priority]); }
+    public function saveTaskPriority(int $taskId, mixed $priority): bool
+    {
+        return $this->saveTaskMeta($taskId, ['priority' => $priority]);
+    }
 
     public function getPendingReminders(?string $now = null): array
     {
         global $DB;
-        if (!$DB->tableExists(self::TASK_META)) return [];
+        if (!$DB->tableExists(self::TASK_META)) {
+            return [];
+        }
         $now ??= date('Y-m-d H:i:s');
         $rows = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => self::TASK_META,
             'WHERE' => [
                 'NOT' => ['reminder_at' => null],
@@ -242,7 +296,10 @@ class MetaService
             // the queue so they can never starve newer reminders out of the batch.
             'ORDERBY' => $DB->fieldExists(self::TASK_META, 'reminder_attempts') ? ['reminder_attempts ASC', 'reminder_at ASC'] : ['reminder_at ASC'],
             'LIMIT' => 200,
-        ]) as $row) $rows[] = $row;
+            ]) as $row
+        ) {
+            $rows[] = $row;
+        }
         return $rows;
     }
 
@@ -253,13 +310,19 @@ class MetaService
     public function markReminderFailed(int $taskId): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::TASK_META) || !$DB->fieldExists(self::TASK_META, 'reminder_attempts')) return false;
+        if (!$DB->tableExists(self::TASK_META) || !$DB->fieldExists(self::TASK_META, 'reminder_attempts')) {
+            return false;
+        }
         $it = $DB->request(['SELECT' => ['reminder_attempts'], 'FROM' => self::TASK_META, 'WHERE' => ['projecttasks_id' => $taskId], 'LIMIT' => 1]);
-        if (!$it->count()) return false;
+        if (!$it->count()) {
+            return false;
+        }
         $attempts = min(255, (int) $it->current()['reminder_attempts'] + 1);
         $data = ['reminder_attempts' => $attempts];
         $abandon = $attempts >= self::REMINDER_MAX_ATTEMPTS;
-        if ($abandon) $data['reminder_sent_at'] = date('Y-m-d H:i:s');
+        if ($abandon) {
+            $data['reminder_sent_at'] = date('Y-m-d H:i:s');
+        }
         $DB->update(self::TASK_META, $data, ['projecttasks_id' => $taskId]);
         return $abandon;
     }
@@ -278,7 +341,9 @@ class MetaService
     private function ensurePausedColumn(): void
     {
         static $checked = false;
-        if ($checked) return;
+        if ($checked) {
+            return;
+        }
         $checked = true;
         global $DB;
         if ($DB->tableExists(self::STATE_PROGRESS) && !$DB->fieldExists(self::STATE_PROGRESS, 'is_paused')) {
@@ -289,12 +354,18 @@ class MetaService
     /** States flagged as "pausa o projeto": a project in one of them sends no notifications. */
     public function getPausedStateIds(): array
     {
-        if (self::$pausedStatesCache !== null) return self::$pausedStatesCache;
+        if (self::$pausedStatesCache !== null) {
+            return self::$pausedStatesCache;
+        }
         global $DB;
-        if (!$DB->tableExists(self::STATE_PROGRESS)) return self::$pausedStatesCache = [];
+        if (!$DB->tableExists(self::STATE_PROGRESS)) {
+            return self::$pausedStatesCache = [];
+        }
         $this->ensurePausedColumn();
         $ids = [];
-        foreach ($DB->request(['SELECT' => ['projectstates_id'], 'FROM' => self::STATE_PROGRESS, 'WHERE' => ['is_paused' => 1]]) as $row) $ids[] = (int) $row['projectstates_id'];
+        foreach ($DB->request(['SELECT' => ['projectstates_id'], 'FROM' => self::STATE_PROGRESS, 'WHERE' => ['is_paused' => 1]]) as $row) {
+            $ids[] = (int) $row['projectstates_id'];
+        }
         return self::$pausedStatesCache = $ids;
     }
 
@@ -306,7 +377,9 @@ class MetaService
     public function setStatePaused(int $stateId, bool $paused): bool
     {
         global $DB;
-        if ($stateId <= 0 || !$DB->tableExists(self::STATE_PROGRESS)) return false;
+        if ($stateId <= 0 || !$DB->tableExists(self::STATE_PROGRESS)) {
+            return false;
+        }
         $this->ensurePausedColumn();
         self::$pausedStatesCache = null;
         if (countElementsInTable(self::STATE_PROGRESS, ['projectstates_id' => $stateId])) {
@@ -318,7 +391,9 @@ class MetaService
     public function isProjectPaused(int $projectId): bool
     {
         global $DB;
-        if ($projectId <= 0 || !$this->getPausedStateIds()) return false;
+        if ($projectId <= 0 || !$this->getPausedStateIds()) {
+            return false;
+        }
         $it = $DB->request(['SELECT' => ['projectstates_id'], 'FROM' => 'glpi_projects', 'WHERE' => ['id' => $projectId], 'LIMIT' => 1]);
         return $it->count() > 0 && $this->isPausedState((int) $it->current()['projectstates_id']);
     }
@@ -328,14 +403,20 @@ class MetaService
     {
         global $DB;
         $states = $this->getPausedStateIds();
-        if (!$states) return [];
+        if (!$states) {
+            return [];
+        }
         $ids = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['glpi_projecttasks.id'],
             'FROM' => 'glpi_projecttasks',
             'INNER JOIN' => ['glpi_projects' => ['ON' => ['glpi_projecttasks' => 'projects_id', 'glpi_projects' => 'id']]],
             'WHERE' => ['glpi_projects.projectstates_id' => $states],
-        ]) as $row) $ids[] = (int) $row['id'];
+            ]) as $row
+        ) {
+            $ids[] = (int) $row['id'];
+        }
         return $ids;
     }
 
@@ -343,8 +424,12 @@ class MetaService
     {
         global $DB;
         $result = [];
-        if (!$DB->tableExists(self::STATE_PROGRESS)) return $result;
-        foreach ($DB->request(['FROM' => self::STATE_PROGRESS]) as $row) $result[(int) $row['projectstates_id']] = max(0, min(100, (int) $row['percent_done']));
+        if (!$DB->tableExists(self::STATE_PROGRESS)) {
+            return $result;
+        }
+        foreach ($DB->request(['FROM' => self::STATE_PROGRESS]) as $row) {
+            $result[(int) $row['projectstates_id']] = max(0, min(100, (int) $row['percent_done']));
+        }
         return $result;
     }
 
@@ -357,9 +442,13 @@ class MetaService
     public function setStateProgress(int $stateId, int $percent): bool
     {
         global $DB;
-        if ($stateId <= 0 || !$DB->tableExists(self::STATE_PROGRESS)) return false;
+        if ($stateId <= 0 || !$DB->tableExists(self::STATE_PROGRESS)) {
+            return false;
+        }
         $data = ['projectstates_id' => $stateId, 'percent_done' => max(0, min(100, $percent))];
-        if (countElementsInTable(self::STATE_PROGRESS, ['projectstates_id' => $stateId])) return $DB->update(self::STATE_PROGRESS, $data, ['projectstates_id' => $stateId]);
+        if (countElementsInTable(self::STATE_PROGRESS, ['projectstates_id' => $stateId])) {
+            return $DB->update(self::STATE_PROGRESS, $data, ['projectstates_id' => $stateId]);
+        }
         return (bool) $DB->insert(self::STATE_PROGRESS, $data);
     }
 
@@ -367,9 +456,13 @@ class MetaService
     {
         global $DB;
         $userId = (int) Session::getLoginUserID();
-        if (!$userId || !$DB->tableExists(self::FAVORITES)) return [];
+        if (!$userId || !$DB->tableExists(self::FAVORITES)) {
+            return [];
+        }
         $ids = [];
-        foreach ($DB->request(['SELECT' => ['projects_id'], 'FROM' => self::FAVORITES, 'WHERE' => ['users_id' => $userId]]) as $row) $ids[(int) $row['projects_id']] = true;
+        foreach ($DB->request(['SELECT' => ['projects_id'], 'FROM' => self::FAVORITES, 'WHERE' => ['users_id' => $userId]]) as $row) {
+            $ids[(int) $row['projects_id']] = true;
+        }
         return $ids;
     }
 
@@ -377,9 +470,14 @@ class MetaService
     {
         global $DB;
         $userId = (int) Session::getLoginUserID();
-        if (!$userId || !$DB->tableExists(self::FAVORITES)) return false;
+        if (!$userId || !$DB->tableExists(self::FAVORITES)) {
+            return false;
+        }
         $where = ['users_id' => $userId, 'projects_id' => $projectId];
-        if (countElementsInTable(self::FAVORITES, $where)) { $DB->delete(self::FAVORITES, $where); return false; }
+        if (countElementsInTable(self::FAVORITES, $where)) {
+            $DB->delete(self::FAVORITES, $where);
+            return false;
+        }
         $DB->insert(self::FAVORITES, $where);
         return true;
     }
@@ -387,7 +485,9 @@ class MetaService
     private function date(mixed $value): ?string
     {
         $value = trim((string) $value);
-        if ($value === '') return null;
+        if ($value === '') {
+            return null;
+        }
         $ts = strtotime($value);
         return $ts ? date('Y-m-d H:i:s', $ts) : null;
     }

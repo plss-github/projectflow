@@ -24,11 +24,13 @@ class DocumentService
         }
 
         $documents = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => Document_Item::getTable(),
             'WHERE' => ['itemtype' => $itemtype, 'items_id' => $itemId],
             'ORDERBY' => ['id DESC'],
-        ]) as $relation) {
+            ]) as $relation
+        ) {
             $document = new Document();
             $documentId = (int) ($relation['documents_id'] ?? 0);
             if ($documentId <= 0 || !$document->getFromDB($documentId) || !empty($document->fields['is_deleted'])) {
@@ -62,7 +64,9 @@ class DocumentService
 
         if ($itemtype === Project::class) {
             $listed = [];
-            foreach ($documents as $doc) $listed[$doc['id']] = true;
+            foreach ($documents as $doc) {
+                $listed[$doc['id']] = true;
+            }
             $documents = array_merge($documents, $this->taskOnlyDocuments($itemId, $listed));
             $origins = $this->taskOriginsForProject($itemId, array_map(static fn(array $d): int => (int) $d['id'], $documents));
             foreach ($documents as &$doc) {
@@ -178,13 +182,21 @@ class DocumentService
     /** Link $documentId to the project of $taskId when it is not linked yet. */
     public function mirrorTaskDocumentOnProject(int $documentId, int $taskId): void
     {
-        if ($documentId <= 0 || $taskId <= 0) return;
+        if ($documentId <= 0 || $taskId <= 0) {
+            return;
+        }
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId)) return;
+        if (!$task->getFromDB($taskId)) {
+            return;
+        }
         $projectId = (int) ($task->fields['projects_id'] ?? 0);
-        if ($projectId <= 0) return;
+        if ($projectId <= 0) {
+            return;
+        }
         $where = ['documents_id' => $documentId, 'itemtype' => Project::class, 'items_id' => $projectId];
-        if (countElementsInTable(Document_Item::getTable(), $where) > 0) return;
+        if (countElementsInTable(Document_Item::getTable(), $where) > 0) {
+            return;
+        }
         (new Document_Item())->add($where);
     }
 
@@ -194,19 +206,25 @@ class DocumentService
     private function taskOriginsForProject(int $projectId, array $documentIds): array
     {
         global $DB;
-        if ($documentIds === []) return [];
+        if ($documentIds === []) {
+            return [];
+        }
         $tasks = [];
         foreach ($DB->request(['SELECT' => ['id', 'name'], 'FROM' => ProjectTask::getTable(), 'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0]]) as $row) {
             $tasks[(int) $row['id']] = (string) $row['name'];
         }
-        if ($tasks === []) return [];
+        if ($tasks === []) {
+            return [];
+        }
         $out = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['documents_id', 'items_id'],
             'FROM' => Document_Item::getTable(),
             'WHERE' => ['itemtype' => ProjectTask::class, 'items_id' => array_keys($tasks), 'documents_id' => array_values($documentIds)],
             'ORDERBY' => ['id ASC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $taskId = (int) $row['items_id'];
             $out[(int) $row['documents_id']][] = [
                 'id' => $taskId,
@@ -225,21 +243,33 @@ class DocumentService
     {
         global $DB, $CFG_GLPI;
         $taskIds = [];
-        foreach ($DB->request(['SELECT' => ['id'], 'FROM' => ProjectTask::getTable(), 'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0]]) as $row) $taskIds[] = (int) $row['id'];
-        if ($taskIds === []) return [];
+        foreach ($DB->request(['SELECT' => ['id'], 'FROM' => ProjectTask::getTable(), 'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0]]) as $row) {
+            $taskIds[] = (int) $row['id'];
+        }
+        if ($taskIds === []) {
+            return [];
+        }
         $out = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['documents_id', 'items_id'],
             'FROM' => Document_Item::getTable(),
             'WHERE' => ['itemtype' => ProjectTask::class, 'items_id' => $taskIds],
             'ORDERBY' => ['id DESC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $documentId = (int) $row['documents_id'];
-            if (isset($alreadyListed[$documentId]) || isset($out[$documentId])) continue;
+            if (isset($alreadyListed[$documentId]) || isset($out[$documentId])) {
+                continue;
+            }
             $document = new Document();
-            if (!$document->getFromDB($documentId) || !empty($document->fields['is_deleted'])) continue;
+            if (!$document->getFromDB($documentId) || !empty($document->fields['is_deleted'])) {
+                continue;
+            }
             $taskId = (int) $row['items_id'];
-            if (!Document::canView() && !$document->canViewFile(['itemtype' => ProjectTask::class, 'items_id' => $taskId])) continue;
+            if (!Document::canView() && !$document->canViewFile(['itemtype' => ProjectTask::class, 'items_id' => $taskId])) {
+                continue;
+            }
             $filename = trim((string) ($document->fields['filename'] ?? ''));
             $name = trim((string) ($document->fields['name'] ?? ''));
             $out[$documentId] = [
@@ -270,6 +300,12 @@ class DocumentService
         return $item;
     }
 
+    /**
+     * Single, safe path component built from an uploaded file name: no directory separators,
+     * no control characters, no leading/trailing dots (so never "." or ".."), at most 180 chars.
+     *
+     * @psalm-taint-escape file
+     */
     private function sanitizeFilename(string $filename): string
     {
         $filename = basename(str_replace('\\', '/', trim($filename)));

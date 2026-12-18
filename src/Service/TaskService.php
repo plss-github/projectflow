@@ -30,23 +30,30 @@ class TaskService
         private readonly ActivityService $activities = new ActivityService(),
         private readonly WorklogService $worklogs = new WorklogService(),
         private readonly AssetService $assets = new AssetService(),
-    ) {}
+    ) {
+    }
 
     public function getProjectTasks(int $projectId): array
     {
         global $DB;
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->canViewItem()) return [];
+        if (!$project->getFromDB($projectId) || !$project->canViewItem()) {
+            return [];
+        }
 
         $rows = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => ProjectTask::getTable(),
             'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0, 'is_template' => 0],
             'ORDERBY' => ['plan_start_date ASC', 'id ASC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $task = new ProjectTask();
             $task->getFromResultSet($row);
-            if ($task->canViewItem()) $rows[] = $row;
+            if ($task->canViewItem()) {
+                $rows[] = $row;
+            }
         }
 
         $ids = array_map(static fn(array $row): int => (int) $row['id'], $rows);
@@ -54,7 +61,9 @@ class TaskService
         $metas = $this->meta->getTaskMetas($ids);
         $states = $this->references->getStateMap();
         $types = [];
-        foreach ($this->references->getTaskTypes() as $type) $types[$type['id']] = $type['name'];
+        foreach ($this->references->getTaskTypes() as $type) {
+            $types[$type['id']] = $type['name'];
+        }
 
         $tasks = [];
         foreach ($rows as $row) {
@@ -71,11 +80,15 @@ class TaskService
     public function getTask(int $taskId): ?array
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canViewItem()) return null;
+        if (!$task->getFromDB($taskId) || !$task->canViewItem()) {
+            return null;
+        }
 
         $states = $this->references->getStateMap();
         $types = [];
-        foreach ($this->references->getTaskTypes() as $type) $types[$type['id']] = $type['name'];
+        foreach ($this->references->getTaskTypes() as $type) {
+            $types[$type['id']] = $type['name'];
+        }
 
         $data = $this->normalizeTask(
             $task->fields,
@@ -114,18 +127,28 @@ class TaskService
     public function canManageAllowedStates(int $taskId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId)) return false;
+        if (!$task->getFromDB($taskId)) {
+            return false;
+        }
         $projectId = (int) $task->fields['projects_id'];
-        if (!$this->canManageStatesInProject($projectId)) return false;
-        if ($this->isProjectManager($projectId)) return true;
+        if (!$this->canManageStatesInProject($projectId)) {
+            return false;
+        }
+        if ($this->isProjectManager($projectId)) {
+            return true;
+        }
         return !$this->isTaskExecutor($taskId);
     }
 
     /** Same rule when creating a task: the future executor cannot restrict its own task. */
     public function canManageAllowedStatesOnCreate(int $projectId, int $assigneeId): bool
     {
-        if (!$this->canManageStatesInProject($projectId)) return false;
-        if ($this->isProjectManager($projectId)) return true;
+        if (!$this->canManageStatesInProject($projectId)) {
+            return false;
+        }
+        if ($this->isProjectManager($projectId)) {
+            return true;
+        }
         return $assigneeId !== (int) Session::getLoginUserID();
     }
 
@@ -145,8 +168,12 @@ class TaskService
     private function isTaskExecutor(int $taskId): bool
     {
         $uid = (int) Session::getLoginUserID();
-        if ($uid <= 0) return false;
-        if (countElementsInTable(ProjectTaskTeam::getTable(), ['projecttasks_id' => $taskId, 'itemtype' => User::class, 'items_id' => $uid]) > 0) return true;
+        if ($uid <= 0) {
+            return false;
+        }
+        if (countElementsInTable(ProjectTaskTeam::getTable(), ['projecttasks_id' => $taskId, 'itemtype' => User::class, 'items_id' => $uid]) > 0) {
+            return true;
+        }
         $groups = array_values(array_filter(array_map('intval', (array) ($_SESSION['glpigroups'] ?? []))));
         return $groups && countElementsInTable(ProjectTaskTeam::getTable(), ['projecttasks_id' => $taskId, 'itemtype' => Group::class, 'items_id' => $groups]) > 0;
     }
@@ -154,32 +181,52 @@ class TaskService
     public function create(int $projectId, array $input): int|false
     {
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE) || !ProjectTask::canCreate()) return false;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE) || !ProjectTask::canCreate()) {
+            return false;
+        }
 
         $name = mb_substr(trim(strip_tags((string) ($input['name'] ?? ''))), 0, 255);
-        if ($name === '') return false;
+        if ($name === '') {
+            return false;
+        }
         $projectMeta = $this->meta->getForProject($projectId);
         // Tasks stored in a template are only a blueprint: tickets are opened for real projects.
         $ticketMode = (($projectMeta['execution_mode'] ?? 'direct') === 'ticket') && empty($project->fields['is_template']);
-        if ($ticketMode && !Session::haveRight(Ticket::$rightname, CREATE)) return false;
+        if ($ticketMode && !Session::haveRight(Ticket::$rightname, CREATE)) {
+            return false;
+        }
         // States this task may use (per task); empty = every state. The executor never defines them.
         $allowed = MetaService::parseStateIds($input['allowed_states'] ?? '');
-        if ($allowed && !$this->canManageAllowedStatesOnCreate($projectId, (int) ($input['assignee_user_id'] ?? Session::getLoginUserID()))) return false;
+        if ($allowed && !$this->canManageAllowedStatesOnCreate($projectId, (int) ($input['assignee_user_id'] ?? Session::getLoginUserID()))) {
+            return false;
+        }
         $explicitState = (int) ($input['projectstates_id'] ?? 0);
         $stateId = $explicitState > 0 ? $explicitState : $this->defaultTaskStateId($allowed);
-        if (!$this->validState($stateId)) return false;
+        if (!$this->validState($stateId)) {
+            return false;
+        }
         if ($allowed && !in_array($stateId, $allowed, true)) {
-            if ($explicitState > 0) return false;
+            if ($explicitState > 0) {
+                return false;
+            }
             $stateId = $this->defaultTaskStateId($allowed);
         }
         $start = $this->date($input['plan_start_date'] ?? null);
         $end = $this->date($input['plan_end_date'] ?? null);
-        if (!$this->validRange($start, $end)) return false;
+        if (!$this->validRange($start, $end)) {
+            return false;
+        }
         $parent = (int) ($input['projecttasks_id'] ?? 0);
-        if ($parent > 0 && !$this->isTaskInProject($parent, $projectId)) return false;
+        if ($parent > 0 && !$this->isTaskInProject($parent, $projectId)) {
+            return false;
+        }
         $milestone = !empty($input['is_milestone']);
-        if ($milestone && $start) $end = $start;
-        if (!$this->validRequester($input)) return false;
+        if ($milestone && $start) {
+            $end = $start;
+        }
+        if (!$this->validRequester($input)) {
+            return false;
+        }
 
         // Progress is never typed: it always follows the state (percent per state).
         $percent = $this->progressForState($stateId, 0);
@@ -207,7 +254,9 @@ class TaskService
         ];
 
         $id = (new ProjectTask())->add($payload);
-        if (!$id) return false;
+        if (!$id) {
+            return false;
+        }
         $taskMetaInput = $input;
         if (!array_key_exists('requester_users_id', $taskMetaInput) || (int) $taskMetaInput['requester_users_id'] <= 0) {
             $taskMetaInput['requester_users_id'] = (int) Session::getLoginUserID();
@@ -216,7 +265,9 @@ class TaskService
         $this->meta->saveTaskMeta((int) $id, $taskMetaInput);
 
         $assignee = (int) ($input['assignee_user_id'] ?? Session::getLoginUserID());
-        if ($assignee > 0) $this->addTaskMember((int) $id, User::class, $assignee);
+        if ($assignee > 0) {
+            $this->addTaskMember((int) $id, User::class, $assignee);
+        }
         RuleEngine::finalize('task', (int) $id);
 
         if ($ticketMode) {
@@ -238,54 +289,92 @@ class TaskService
     public function update(int $taskId, array $input): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
-
-        // Allowed states are defined by the project side, never by the executor of the task.
-        if (array_key_exists('allowed_states', $input)
-            && MetaService::normalizeStateIdsForCompare($input['allowed_states']) !== MetaService::normalizeStateIdsForCompare($this->meta->getAllowedStateIds($taskId))
-            && !$this->canManageAllowedStates($taskId)) {
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
             return false;
         }
-        if (array_key_exists('allowed_states', $input) && !$this->canManageAllowedStates($taskId)) unset($input['allowed_states']);
+
+        // Allowed states are defined by the project side, never by the executor of the task.
+        if (
+            array_key_exists('allowed_states', $input)
+            && MetaService::normalizeStateIdsForCompare($input['allowed_states']) !== MetaService::normalizeStateIdsForCompare($this->meta->getAllowedStateIds($taskId))
+            && !$this->canManageAllowedStates($taskId)
+        ) {
+            return false;
+        }
+        if (array_key_exists('allowed_states', $input) && !$this->canManageAllowedStates($taskId)) {
+            unset($input['allowed_states']);
+        }
 
         $payload = ['id' => $taskId];
         if (array_key_exists('name', $input)) {
             $name = mb_substr(trim(strip_tags((string) $input['name'])), 0, 255);
-            if ($name === '') return false;
+            if ($name === '') {
+                return false;
+            }
             $payload['name'] = $name;
         }
-        if (array_key_exists('content', $input)) $payload['content'] = mb_substr(trim(strip_tags((string) $input['content'])), 0, 10000);
+        if (array_key_exists('content', $input)) {
+            $payload['content'] = mb_substr(trim(strip_tags((string) $input['content'])), 0, 10000);
+        }
         if (array_key_exists('projectstates_id', $input)) {
             $stateId = (int) $input['projectstates_id'];
-            if (!$this->validState($stateId)) return false;
+            if (!$this->validState($stateId)) {
+                return false;
+            }
             $allowed = array_key_exists('allowed_states', $input) ? MetaService::parseStateIds($input['allowed_states']) : $this->meta->getAllowedStateIds($taskId);
-            if ($stateId !== (int) ($task->fields['projectstates_id'] ?? 0) && $allowed && !in_array($stateId, $allowed, true)) return false;
+            if ($stateId !== (int) ($task->fields['projectstates_id'] ?? 0) && $allowed && !in_array($stateId, $allowed, true)) {
+                return false;
+            }
             $payload['projectstates_id'] = $stateId;
             $payload['auto_projectstates'] = 0;
             $payload['percent_done'] = $this->progressForState($stateId, (int) ($task->fields['percent_done'] ?? 0));
         }
-        if (array_key_exists('projecttasktypes_id', $input)) $payload['projecttasktypes_id'] = max(0, (int) $input['projecttasktypes_id']);
+        if (array_key_exists('projecttasktypes_id', $input)) {
+            $payload['projecttasktypes_id'] = max(0, (int) $input['projecttasktypes_id']);
+        }
         // percent_done / auto_percent_done from the request are ignored: progress follows the state.
-        if (array_key_exists('is_milestone', $input)) $payload['is_milestone'] = !empty($input['is_milestone']) ? 1 : 0;
+        if (array_key_exists('is_milestone', $input)) {
+            $payload['is_milestone'] = !empty($input['is_milestone']) ? 1 : 0;
+        }
         if (array_key_exists('projecttasks_id', $input)) {
             $parent = (int) $input['projecttasks_id'];
-            if ($parent > 0 && !$this->isTaskInProject($parent, (int) $task->fields['projects_id'])) return false;
-            if ($parent === $taskId) return false;
+            if ($parent > 0 && !$this->isTaskInProject($parent, (int) $task->fields['projects_id'])) {
+                return false;
+            }
+            if ($parent === $taskId) {
+                return false;
+            }
             $payload['projecttasks_id'] = $parent;
         }
-        if (array_key_exists('plan_start_date', $input)) $payload['plan_start_date'] = $this->date($input['plan_start_date']);
-        if (array_key_exists('plan_end_date', $input)) $payload['plan_end_date'] = $this->date($input['plan_end_date']);
+        if (array_key_exists('plan_start_date', $input)) {
+            $payload['plan_start_date'] = $this->date($input['plan_start_date']);
+        }
+        if (array_key_exists('plan_end_date', $input)) {
+            $payload['plan_end_date'] = $this->date($input['plan_end_date']);
+        }
         // Real start / end: only the project management may set them (GLPI also fills them from progress).
         if ((array_key_exists('real_start_date', $input) || array_key_exists('real_end_date', $input)) && $this->canManageAllowedStates($taskId)) {
             $realStart = array_key_exists('real_start_date', $input) ? $this->date($input['real_start_date']) : ($task->fields['real_start_date'] ?? null);
             $realEnd = array_key_exists('real_end_date', $input) ? $this->date($input['real_end_date']) : ($task->fields['real_end_date'] ?? null);
-            if ($realEnd && !$realStart) return false;
-            if (!$this->validRange($realStart, $realEnd)) return false;
-            if (array_key_exists('real_start_date', $input)) $payload['real_start_date'] = $realStart;
-            if (array_key_exists('real_end_date', $input)) $payload['real_end_date'] = $realEnd;
+            if ($realEnd && !$realStart) {
+                return false;
+            }
+            if (!$this->validRange($realStart, $realEnd)) {
+                return false;
+            }
+            if (array_key_exists('real_start_date', $input)) {
+                $payload['real_start_date'] = $realStart;
+            }
+            if (array_key_exists('real_end_date', $input)) {
+                $payload['real_end_date'] = $realEnd;
+            }
         }
-        if (array_key_exists('planned_duration_hours', $input) || array_key_exists('planned_duration', $input)) $payload['planned_duration'] = $this->plannedDuration($input);
-        if (!$this->validRequester($input)) return false;
+        if (array_key_exists('planned_duration_hours', $input) || array_key_exists('planned_duration', $input)) {
+            $payload['planned_duration'] = $this->plannedDuration($input);
+        }
+        if (!$this->validRequester($input)) {
+            return false;
+        }
 
         $start = $payload['plan_start_date'] ?? ($task->fields['plan_start_date'] ?? null);
         $end = $payload['plan_end_date'] ?? ($task->fields['plan_end_date'] ?? null);
@@ -293,25 +382,35 @@ class TaskService
             $payload['plan_end_date'] = $start;
             $end = $start;
         }
-        if (!$this->validRange($start, $end)) return false;
+        if (!$this->validRange($start, $end)) {
+            return false;
+        }
 
         $payload['_pf_defer_rules'] = 1;
-        if (array_key_exists('priority', $input)) $payload['_pf_meta'] = ['priority' => (int) $input['priority']];
+        if (array_key_exists('priority', $input)) {
+            $payload['_pf_meta'] = ['priority' => (int) $input['priority']];
+        }
         $ok = (bool) $task->update($payload);
         if ($ok && array_intersect(['requester_users_id','priority','attention','attention_note','reminder_at','reminder_email','reminder_browser','allowed_states'], array_keys($input))) {
             // The state the task is in stays allowed, so the restriction never strands a task.
             $input['_current_state_id'] = (int) ($payload['projectstates_id'] ?? $task->fields['projectstates_id'] ?? 0);
             $this->meta->saveTaskMeta($taskId, $input);
         }
-        if ($ok) RuleEngine::finalize('task', $taskId);
+        if ($ok) {
+            RuleEngine::finalize('task', $taskId);
+        }
         return $ok;
     }
 
     public function move(int $taskId, int $stateId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !$this->validState($stateId)) return false;
-        if ($stateId !== (int) ($task->fields['projectstates_id'] ?? 0) && !$this->stateAllowedForTask($taskId, $stateId)) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !$this->validState($stateId)) {
+            return false;
+        }
+        if ($stateId !== (int) ($task->fields['projectstates_id'] ?? 0) && !$this->stateAllowedForTask($taskId, $stateId)) {
+            return false;
+        }
         $payload = ['id' => $taskId, 'projectstates_id' => $stateId, 'auto_projectstates' => 0];
         $payload['percent_done'] = $this->progressForState($stateId, (int) ($task->fields['percent_done'] ?? 0));
         return (bool) $task->update($payload);
@@ -320,20 +419,29 @@ class TaskService
     public function bulk(int $projectId, array $taskIds, string $operation, int $stateId = 0): int
     {
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) return 0;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) {
+            return 0;
+        }
         $finishedStateId = 0;
         if ($operation === 'complete') {
             foreach ($this->references->getProjectStates() as $state) {
-                if (!empty($state['is_finished'])) { $finishedStateId = (int) $state['id']; break; }
+                if (!empty($state['is_finished'])) {
+                    $finishedStateId = (int) $state['id'];
+                    break;
+                }
             }
         }
         $count = 0;
         foreach (array_values(array_unique(array_map('intval', $taskIds))) as $id) {
-            if (!$this->isTaskInProject($id, $projectId)) continue;
+            if (!$this->isTaskInProject($id, $projectId)) {
+                continue;
+            }
             if ($operation === 'complete') {
                 $target = $this->finishedStateForTask($id, $finishedStateId);
                 $ok = $target > 0 && $this->move($id, $target);
-                if ($ok) $count++;
+                if ($ok) {
+                    $count++;
+                }
             } elseif ($operation === 'state' && $this->move($id, $stateId)) {
                 $count++;
             }
@@ -344,14 +452,22 @@ class TaskService
     public function addTaskMember(int $taskId, string $type, int $itemId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
-        if (!in_array($type, [User::class, Group::class, Supplier::class, Contact::class], true) || $itemId <= 0) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
+        if (!in_array($type, [User::class, Group::class, Supplier::class, Contact::class], true) || $itemId <= 0) {
+            return false;
+        }
         $member = getItemForItemtype($type);
-        if (!$member || !$member->getFromDB($itemId) || !$member->canViewItem()) return false;
+        if (!$member || !$member->getFromDB($itemId) || !$member->canViewItem()) {
+            return false;
+        }
 
         $where = ['projecttasks_id' => $taskId, 'itemtype' => $type, 'items_id' => $itemId];
         $ok = countElementsInTable(ProjectTaskTeam::getTable(), $where) > 0 || (bool) (new ProjectTaskTeam())->add($where);
-        if (!$ok) return false;
+        if (!$ok) {
+            return false;
+        }
 
         // A task assignee is automatically promoted to the project team. This removes duplicate management steps.
         if (Config::bool('auto_add_task_member_to_project_team', true)) {
@@ -366,9 +482,13 @@ class TaskService
     public function removeTaskMember(int $taskId, int $relationId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         $relation = new ProjectTaskTeam();
-        if (!$relation->getFromDB($relationId) || (int) $relation->fields['projecttasks_id'] !== $taskId) return false;
+        if (!$relation->getFromDB($relationId) || (int) $relation->fields['projecttasks_id'] !== $taskId) {
+            return false;
+        }
         // Deliberately keep the user in the project team: they may participate in other tasks.
         return (bool) $relation->delete(['id' => $relationId]);
     }
@@ -377,12 +497,20 @@ class TaskService
     {
         $source = new ProjectTask();
         $target = new ProjectTask();
-        if (!$source->getFromDB($taskId) || !$target->getFromDB($targetId) || !$source->canUpdateItem() || !$target->canViewItem()) return false;
-        if ($taskId === $targetId || (int) $source->fields['projects_id'] !== (int) $target->fields['projects_id'] || $type < 0 || $type > 3) return false;
+        if (!$source->getFromDB($taskId) || !$target->getFromDB($targetId) || !$source->canUpdateItem() || !$target->canViewItem()) {
+            return false;
+        }
+        if ($taskId === $targetId || (int) $source->fields['projects_id'] !== (int) $target->fields['projects_id'] || $type < 0 || $type > 3) {
+            return false;
+        }
         $data = ['projecttasks_id_source' => $taskId, 'projecttasks_id_target' => $targetId, 'type' => $type];
         $link = new ProjectTaskLink();
-        if ($link->checkIfExist($data)) return true;
-        if ($this->wouldCreateDependencyCycle((int) $source->fields['projects_id'], $taskId, $targetId)) return false;
+        if ($link->checkIfExist($data)) {
+            return true;
+        }
+        if ($this->wouldCreateDependencyCycle((int) $source->fields['projects_id'], $taskId, $targetId)) {
+            return false;
+        }
         // glpi_projecttasklinks requires the uuid of both tasks (NOT NULL, no default): without them
         // the INSERT fails and the request ended in HTTP 500.
         $data['source_uuid'] = (string) ($source->fields['uuid'] ?? '');
@@ -394,26 +522,42 @@ class TaskService
     public function removeDependency(int $taskId, int $linkId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         $link = new ProjectTaskLink();
-        if (!$link->getFromDB($linkId)) return false;
-        if ((int) $link->fields['projecttasks_id_source'] !== $taskId && (int) $link->fields['projecttasks_id_target'] !== $taskId) return false;
+        if (!$link->getFromDB($linkId)) {
+            return false;
+        }
+        if ((int) $link->fields['projecttasks_id_source'] !== $taskId && (int) $link->fields['projecttasks_id_target'] !== $taskId) {
+            return false;
+        }
         return (bool) $link->delete(['id' => $linkId]);
     }
 
     public function createTicket(int $taskId, array $input): int|false
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !Session::haveRight(Ticket::$rightname, CREATE)) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !Session::haveRight(Ticket::$rightname, CREATE)) {
+            return false;
+        }
         $project = new Project();
-        if (!$project->getFromDB((int) $task->fields['projects_id']) || !$project->canViewItem()) return false;
+        if (!$project->getFromDB((int) $task->fields['projects_id']) || !$project->canViewItem()) {
+            return false;
+        }
 
         $name = trim(strip_tags((string) ($input['name'] ?? $task->fields['name'] ?? '')));
-        if ($name === '') $name = 'Chamado da tarefa #' . $taskId;
+        if ($name === '') {
+            $name = 'Chamado da tarefa #' . $taskId;
+        }
         $content = trim(strip_tags((string) ($input['content'] ?? $task->fields['content'] ?? '')));
-        if ($content === '') $content = 'Chamado criado a partir da tarefa de projeto #' . $taskId . '.';
+        if ($content === '') {
+            $content = 'Chamado criado a partir da tarefa de projeto #' . $taskId . '.';
+        }
         $type = (int) ($input['type'] ?? Ticket::DEMAND_TYPE);
-        if (!in_array($type, [Ticket::INCIDENT_TYPE, Ticket::DEMAND_TYPE], true)) $type = Ticket::DEMAND_TYPE;
+        if (!in_array($type, [Ticket::INCIDENT_TYPE, Ticket::DEMAND_TYPE], true)) {
+            $type = Ticket::DEMAND_TYPE;
+        }
         $priority = max(1, min(6, (int) ($input['priority'] ?? $this->meta->getTaskPriority($taskId))));
         $categoryId = max(0, (int) ($input['itilcategories_id'] ?? 0));
         $entityId = (int) ($task->fields['entities_id'] ?? $project->fields['entities_id'] ?? Session::getActiveEntity());
@@ -431,7 +575,9 @@ class TaskService
         ];
         $ticket = new Ticket();
         $id = $ticket->add($ticketInput);
-        if (!$id) return false;
+        if (!$id) {
+            return false;
+        }
 
         // Keep the task and project views synchronized even if the native ticket form hook
         // does not materialize the project relation in a particular GLPI configuration.
@@ -454,10 +600,14 @@ class TaskService
     {
         $task = new ProjectTask();
         $ticket = new Ticket();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !$ticket->getFromDB($ticketId) || !$ticket->canViewItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem() || !$ticket->getFromDB($ticketId) || !$ticket->canViewItem()) {
+            return false;
+        }
         $data = ['projecttasks_id' => $taskId, 'tickets_id' => $ticketId];
         $linked = countElementsInTable(ProjectTask_Ticket::getTable(), $data) > 0 || (bool) (new ProjectTask_Ticket())->add($data);
-        if (!$linked) return false;
+        if (!$linked) {
+            return false;
+        }
 
         $projectId = (int) ($task->fields['projects_id'] ?? 0);
         if ($projectId > 0) {
@@ -472,23 +622,31 @@ class TaskService
     public function unlinkTicket(int $taskId, int $relationId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         $relation = new ProjectTask_Ticket();
-        if (!$relation->getFromDB($relationId) || (int) $relation->fields['projecttasks_id'] !== $taskId) return false;
+        if (!$relation->getFromDB($relationId) || (int) $relation->fields['projecttasks_id'] !== $taskId) {
+            return false;
+        }
         return (bool) $relation->delete(['id' => $relationId]);
     }
 
     public function getTaskCenterTasks(bool $mineOnly = true, bool $includeFinished = false, int $limit = 1500): array
     {
         global $DB;
-        if (!ProjectTask::canView()) return [];
+        if (!ProjectTask::canView()) {
+            return [];
+        }
         $limit = max(1, min($limit, 5000));
 
         // "Mine" = tasks whose team contains the user or one of the user's groups. GLPI's
         // getActiveProjectTaskIDsForUser() only returns unfinished tasks, which made finished
         // tasks impossible to list even with "include finished".
         $mine = array_fill_keys($this->userTaskIds((int) Session::getLoginUserID()), true);
-        if ($mineOnly && $mine === []) return [];
+        if ($mineOnly && $mine === []) {
+            return [];
+        }
 
         // Resolve project visibility without the portfolio display cap. In "mine" scope only
         // the projects that actually own the user's tasks are loaded, so the queue never loses
@@ -505,7 +663,9 @@ class TaskService
         } else {
             $projectMap = $projectService->getAccessibleProjectIndex(null);
         }
-        if ($projectMap === []) return [];
+        if ($projectMap === []) {
+            return [];
+        }
         $where['projects_id'] = array_keys($projectMap);
 
         $states = $this->references->getStateMap();
@@ -518,22 +678,32 @@ class TaskService
         $chunk = 500;
         do {
             $batch = 0;
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'FROM' => ProjectTask::getTable(),
                 'WHERE' => $where,
                 'ORDERBY' => ['plan_end_date ASC', 'id DESC'],
                 'START' => $offset,
                 'LIMIT' => $chunk,
-            ]) as $row) {
+                ]) as $row
+            ) {
                 $batch++;
                 $stateId = (int) ($row['projectstates_id'] ?? 0);
-                if ($stateId <= 0) $stateId = $defaultStateId;
-                if (!$includeFinished && !empty($states[$stateId]['is_finished'])) continue;
+                if ($stateId <= 0) {
+                    $stateId = $defaultStateId;
+                }
+                if (!$includeFinished && !empty($states[$stateId]['is_finished'])) {
+                    continue;
+                }
                 $task = new ProjectTask();
                 $task->getFromResultSet($row);
-                if (!$task->canViewItem()) continue;
+                if (!$task->canViewItem()) {
+                    continue;
+                }
                 $rows[] = $row;
-                if (count($rows) >= $limit) break 2;
+                if (count($rows) >= $limit) {
+                    break 2;
+                }
             }
             $offset += $chunk;
         } while ($batch === $chunk);
@@ -542,14 +712,18 @@ class TaskService
         $metas = $this->meta->getTaskMetas($ids);
         $teams = $this->getTeamSummaries($ids);
         $types = [];
-        foreach ($this->references->getTaskTypes() as $type) $types[$type['id']] = $type['name'];
+        foreach ($this->references->getTaskTypes() as $type) {
+            $types[$type['id']] = $type['name'];
+        }
 
         $tasks = [];
         foreach ($rows as $row) {
             $id = (int) $row['id'];
             $projectId = (int) $row['projects_id'];
             $project = $projectMap[$projectId] ?? null;
-            if (!$project) continue;
+            if (!$project) {
+                continue;
+            }
             $taskObj = new ProjectTask();
             $taskObj->getFromResultSet($row);
             $normalized = $this->normalizeTask($row, $states, $taskObj->canUpdateItem(), $types, $metas[$id] ?? $this->meta->getTaskMetaDefaults());
@@ -563,9 +737,13 @@ class TaskService
             $tasks[] = $normalized;
         }
 
-        usort($tasks, static function(array $a, array $b): int {
-            if ($a['is_overdue'] !== $b['is_overdue']) return $a['is_overdue'] ? -1 : 1;
-            if ($a['attention'] !== $b['attention']) return $a['attention'] ? -1 : 1;
+        usort($tasks, static function (array $a, array $b): int {
+            if ($a['is_overdue'] !== $b['is_overdue']) {
+                return $a['is_overdue'] ? -1 : 1;
+            }
+            if ($a['attention'] !== $b['attention']) {
+                return $a['attention'] ? -1 : 1;
+            }
             $ad = $a['plan_end_ts'] ?? PHP_INT_MAX;
             $bd = $b['plan_end_ts'] ?? PHP_INT_MAX;
             return ($ad <=> $bd) ?: ($a['id'] <=> $b['id']);
@@ -577,13 +755,17 @@ class TaskService
     private function userTaskIds(int $userId): array
     {
         global $DB;
-        if ($userId <= 0) return [];
+        if ($userId <= 0) {
+            return [];
+        }
         $groups = [];
         foreach ($DB->request(['SELECT' => ['groups_id'], 'FROM' => 'glpi_groups_users', 'WHERE' => ['users_id' => $userId]]) as $row) {
             $groups[] = (int) $row['groups_id'];
         }
         $or = [['itemtype' => User::class, 'items_id' => $userId]];
-        if ($groups !== []) $or[] = ['itemtype' => Group::class, 'items_id' => $groups];
+        if ($groups !== []) {
+            $or[] = ['itemtype' => Group::class, 'items_id' => $groups];
+        }
         $ids = [];
         foreach ($DB->request(['SELECT' => ['projecttasks_id'], 'DISTINCT' => true, 'FROM' => ProjectTaskTeam::getTable(), 'WHERE' => ['OR' => $or]]) as $row) {
             $ids[] = (int) $row['projecttasks_id'];
@@ -594,10 +776,14 @@ class TaskService
     public function getDirectSubtasks(int $taskId): array
     {
         $parent = new ProjectTask();
-        if (!$parent->getFromDB($taskId) || !$parent->canViewItem()) return [];
+        if (!$parent->getFromDB($taskId) || !$parent->canViewItem()) {
+            return [];
+        }
         $items = [];
         foreach ($this->getProjectTasks((int) $parent->fields['projects_id']) as $task) {
-            if ((int) ($task['parent_id'] ?? 0) === $taskId) $items[] = $task;
+            if ((int) ($task['parent_id'] ?? 0) === $taskId) {
+                $items[] = $task;
+            }
         }
         return $items;
     }
@@ -606,10 +792,16 @@ class TaskService
     public function defaultTaskStateId(array $allowed = []): int
     {
         $default = Config::int('default_task_state_id', 0);
-        if ($default <= 0) $default = $this->firstOpenStateId();
-        if (!$allowed || in_array($default, $allowed, true)) return $default;
+        if ($default <= 0) {
+            $default = $this->firstOpenStateId();
+        }
+        if (!$allowed || in_array($default, $allowed, true)) {
+            return $default;
+        }
         foreach ($this->references->getProjectStates() as $state) {
-            if (empty($state['is_finished']) && in_array((int) $state['id'], $allowed, true)) return (int) $state['id'];
+            if (empty($state['is_finished']) && in_array((int) $state['id'], $allowed, true)) {
+                return (int) $state['id'];
+            }
         }
         return (int) $allowed[0];
     }
@@ -624,9 +816,13 @@ class TaskService
     private function finishedStateForTask(int $taskId, int $fallback): int
     {
         $allowed = $this->meta->getAllowedStateIds($taskId);
-        if (!$allowed) return $fallback;
+        if (!$allowed) {
+            return $fallback;
+        }
         foreach ($this->references->getProjectStates() as $state) {
-            if (!empty($state['is_finished']) && in_array((int) $state['id'], $allowed, true)) return (int) $state['id'];
+            if (!empty($state['is_finished']) && in_array((int) $state['id'], $allowed, true)) {
+                return (int) $state['id'];
+            }
         }
         return 0;
     }
@@ -636,16 +832,22 @@ class TaskService
         $progressMap = $this->meta->getStateProgressMap();
         $columns = [];
         foreach ($this->references->getProjectStates() as $state) {
-            if (!$showFinished && $state['is_finished']) continue;
+            if (!$showFinished && $state['is_finished']) {
+                continue;
+            }
             $state['progress'] = $progressMap[$state['id']] ?? ($state['is_finished'] ? 100 : 0);
             $state['tasks'] = [];
             $columns[$state['id']] = $state;
         }
         foreach ($tasks as $task) {
             $stateId = (int) $task['state']['id'];
-            if ($stateId <= 0) $stateId = Config::int('default_task_state_id', $this->firstOpenStateId());
+            if ($stateId <= 0) {
+                $stateId = Config::int('default_task_state_id', $this->firstOpenStateId());
+            }
             if (!isset($columns[$stateId])) {
-                if (!$showFinished && $task['state']['is_finished']) continue;
+                if (!$showFinished && $task['state']['is_finished']) {
+                    continue;
+                }
                 $columns[$stateId] = $task['state'] + ['progress' => $task['percent_done'], 'tasks' => []];
             }
             $columns[$stateId]['tasks'][] = $task;
@@ -656,14 +858,18 @@ class TaskService
     public function buildTimeline(array $tasks, array $project): array
     {
         $dated = array_values(array_filter($tasks, static fn(array $task): bool => !empty($task['plan_start_ts']) && !empty($task['plan_end_ts'])));
-        if (!$dated) return ['has_dates' => false, 'items' => [], 'start_label' => '', 'end_label' => '', 'today_pct' => null];
+        if (!$dated) {
+            return ['has_dates' => false, 'items' => [], 'start_label' => '', 'end_label' => '', 'today_pct' => null];
+        }
         $starts = array_column($dated, 'plan_start_ts');
         $ends = array_column($dated, 'plan_end_ts');
         $windowStart = $project['plan_start_ts'] ?: min($starts);
         $windowEnd = $project['plan_end_ts'] ?: max($ends);
         $windowStart = min($windowStart, min($starts));
         $windowEnd = max($windowEnd, max($ends));
-        if ($windowEnd <= $windowStart) $windowEnd = $windowStart + DAY_TIMESTAMP;
+        if ($windowEnd <= $windowStart) {
+            $windowEnd = $windowStart + DAY_TIMESTAMP;
+        }
         $span = $windowEnd - $windowStart;
         $items = [];
         foreach ($dated as $task) {
@@ -682,7 +888,9 @@ class TaskService
         $weeks = max(1, (int) ceil(($windowEnd - $monday) / (7 * DAY_TIMESTAMP)));
         $step = $weeks > 26 ? 4 : ($weeks > 12 ? 2 : 1);
         for ($w = 0, $t = $monday; $t <= $windowEnd; $w++, $t = strtotime('+1 week', $t)) {
-            if ($t < $windowStart || $w % $step) continue;
+            if ($t < $windowStart || $w % $step) {
+                continue;
+            }
             $ticks[] = ['pct' => round((($t - $windowStart) / $span) * 100, 2), 'label' => date('d/m', $t)];
         }
         $inWindow = $today >= $windowStart && $today <= $windowEnd;
@@ -706,10 +914,15 @@ class TaskService
         $today = $midnight(time());
         $hasPlan = static fn(array $t): bool => !empty($t['plan_start_ts']) && !empty($t['plan_end_ts']);
         $dated = array_values(array_filter($tree, static fn(array $t): bool => $hasPlan($t) || !empty($t['real_start_ts'])));
-        if (!$dated) return ['has_dates' => false, 'rows' => [], 'columns' => [], 'months' => []];
+        if (!$dated) {
+            return ['has_dates' => false, 'rows' => [], 'columns' => [], 'months' => []];
+        }
         $points = [];
         foreach ($dated as $t) {
-            if ($hasPlan($t)) { $points[] = (int) $t['plan_start_ts']; $points[] = (int) $t['plan_end_ts']; }
+            if ($hasPlan($t)) {
+                $points[] = (int) $t['plan_start_ts'];
+                $points[] = (int) $t['plan_end_ts'];
+            }
             if (!empty($t['real_start_ts'])) {
                 $points[] = (int) $t['real_start_ts'];
                 $points[] = !empty($t['real_end_ts']) ? (int) $t['real_end_ts'] : time();
@@ -717,25 +930,40 @@ class TaskService
         }
         $min = $midnight(min($points));
         $max = $midnight(max($points));
-        if (!empty($project['plan_start_ts'])) $min = min($min, $midnight((int) $project['plan_start_ts']));
-        if (!empty($project['plan_end_ts'])) $max = max($max, $midnight((int) $project['plan_end_ts']));
-        if ($today < $min && $min - $today <= 45 * $day) $min = $today;
-        if ($today > $max && $today - $max <= 45 * $day) $max = $today;
+        if (!empty($project['plan_start_ts'])) {
+            $min = min($min, $midnight((int) $project['plan_start_ts']));
+        }
+        if (!empty($project['plan_end_ts'])) {
+            $max = max($max, $midnight((int) $project['plan_end_ts']));
+        }
+        if ($today < $min && $min - $today <= 45 * $day) {
+            $min = $today;
+        }
+        if ($today > $max && $today - $max <= 45 * $day) {
+            $max = $today;
+        }
         $start = (int) strtotime('monday this week', $min);
         $end = (int) strtotime('sunday this week', $max);
         $days = (int) round(($end - $start) / $day) + 1;
-        if ($days < 14) { $end = (int) strtotime('+' . (14 - $days) . ' days', $end); $days = 14; }
+        if ($days < 14) {
+            $end = (int) strtotime('+' . (14 - $days) . ' days', $end);
+            $days = 14;
+        }
         $mode = $days <= 63 ? 'day' : 'week';
         $idx = static fn(int $ts): int => max(0, min($days - 1, (int) round(($midnight($ts) - $start) / $day)));
         $pct = static fn(float $d): float => round($d / $days * 100, 3);
         $wd = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
         $mn = [1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-        $columns = []; $months = [];
+        $columns = [];
+        $months = [];
         for ($i = 0; $i < $days; $i++) {
             $ts = (int) strtotime('+' . $i . ' days', $start);
             $key = date('Y-m', $ts);
-            if (!$months || $months[count($months) - 1]['key'] !== $key) $months[] = ['key' => $key, 'label' => $mn[(int) date('n', $ts)] . ' ' . date('Y', $ts), 'from' => $i, 'to' => $i];
-            else $months[count($months) - 1]['to'] = $i;
+            if (!$months || $months[count($months) - 1]['key'] !== $key) {
+                $months[] = ['key' => $key, 'label' => $mn[(int) date('n', $ts)] . ' ' . date('Y', $ts), 'from' => $i, 'to' => $i];
+            } else {
+                $months[count($months) - 1]['to'] = $i;
+            }
             $w = (int) date('w', $ts);
             if ($mode === 'day') {
                 $columns[] = ['label' => date('j', $ts), 'sub' => $wd[$w], 'is_weekend' => $w === 0 || $w === 6, 'is_today' => $ts === $today, 'is_week_start' => $w === 1];
@@ -743,7 +971,11 @@ class TaskService
                 $columns[] = ['label' => date('d/m', $ts), 'sub' => 'S' . (int) date('W', $ts), 'is_weekend' => false, 'is_today' => $today >= $ts && $today < $ts + 7 * $day, 'is_week_start' => true];
             }
         }
-        foreach ($months as &$m) { $m['left'] = $pct($m['from']); $m['width'] = $pct($m['to'] - $m['from'] + 1); $m['short'] = ($m['to'] - $m['from'] + 1) < ($mode === 'day' ? 4 : 10); } unset($m);
+        foreach ($months as &$m) {
+            $m['left'] = $pct($m['from']);
+            $m['width'] = $pct($m['to'] - $m['from'] + 1);
+            $m['short'] = ($m['to'] - $m['from'] + 1) < ($mode === 'day' ? 4 : 10);
+        } unset($m);
         $todayIdx = ($today >= $start && $today <= $end) ? (int) round(($today - $start) / $day) : null;
         $rows = [];
         $realCount = 0;
@@ -753,7 +985,8 @@ class TaskService
             $finished = !empty($t['state']['is_finished']) || (int) ($t['percent_done'] ?? 0) >= 100 || !empty($t['real_end_ts']);
             $row = $t + ['g_has_plan' => $hasPlan($t), 'g_finished' => $finished, 'g_late_left' => null, 'g_late_width' => null, 'g_late_days' => 0, 'g_label_left' => false, 'g_range' => '', 'g_days' => 0, 'g_left' => 0, 'g_width' => 0];
             if ($row['g_has_plan']) {
-                $s = $idx((int) $t['plan_start_ts']); $e = max($s, $idx((int) $t['plan_end_ts']));
+                $s = $idx((int) $t['plan_start_ts']);
+                $e = max($s, $idx((int) $t['plan_end_ts']));
                 $left = $milestone ? $pct($e + 0.5) : $pct($s);
                 $width = $milestone ? 0 : $pct($e - $s + 1);
                 $late = !$finished && $todayIdx !== null && $todayIdx > $e;
@@ -775,7 +1008,8 @@ class TaskService
                 $rsTs = $midnight((int) $t['real_start_ts']);
                 $reTs = !empty($t['real_end_ts']) ? max($rsTs, $midnight((int) $t['real_end_ts'])) : ($finished ? $rsTs : max($rsTs, $today));
                 $row['r_ongoing'] = empty($t['real_end_ts']) && !$finished;
-                $rs = $idx($rsTs); $re = max($rs, $idx($reTs));
+                $rs = $idx($rsTs);
+                $re = max($rs, $idx($reTs));
                 $row['r_milestone'] = $milestone && !empty($t['real_end_ts']);
                 $row['r_left'] = $row['r_milestone'] ? $pct($re + 0.5) : $pct($rs);
                 $row['r_width'] = $row['r_milestone'] ? 0 : $pct($re - $rs + 1);
@@ -785,7 +1019,9 @@ class TaskService
                 // Variance against the plan: positive = later than planned, negative = earlier.
                 if (!empty($t['plan_end_ts'])) {
                     $ref = !empty($t['real_end_ts']) ? $midnight((int) $t['real_end_ts']) : ($row['r_ongoing'] && $today > $midnight((int) $t['plan_end_ts']) ? $today : null);
-                    if ($ref !== null) $row['r_var_days'] = (int) round(($ref - $midnight((int) $t['plan_end_ts'])) / $day);
+                    if ($ref !== null) {
+                        $row['r_var_days'] = (int) round(($ref - $midnight((int) $t['plan_end_ts'])) / $day);
+                    }
                 }
                 $row['r_start_var'] = !empty($t['plan_start_ts']) ? (int) round(($rsTs - $midnight((int) $t['plan_start_ts'])) / $day) : null;
             }
@@ -804,13 +1040,17 @@ class TaskService
     {
         global $DB;
         $items = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => ProjectTask_Ticket::getTable(),
             'WHERE' => ['projecttasks_id' => $taskId],
             'ORDERBY' => ['id DESC'],
-        ]) as $relation) {
+            ]) as $relation
+        ) {
             $ticket = new Ticket();
-            if (!$ticket->getFromDB((int) $relation['tickets_id']) || !$ticket->canViewItem()) continue;
+            if (!$ticket->getFromDB((int) $relation['tickets_id']) || !$ticket->canViewItem()) {
+                continue;
+            }
             $status = (int) ($ticket->fields['status'] ?? 0);
             $priority = (int) ($ticket->fields['priority'] ?? 3);
             $items[] = [
@@ -839,12 +1079,14 @@ class TaskService
         // glpi_projecttasklinks has no date: when / by whom the link was made comes from the task
         // history (relation added), so the dependency takes its place in the task timeline.
         $added = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['new_value', 'user_name', 'date_mod'],
             'FROM' => 'glpi_logs',
             'WHERE' => ['itemtype' => ProjectTask::class, 'items_id' => $taskId, 'itemtype_link' => ProjectTask::class, 'linked_action' => 15],
             'ORDER' => ['id ASC'],
-        ]) as $log) {
+            ]) as $log
+        ) {
             if (preg_match('/\((\d+)\)\s*$/', (string) $log['new_value'], $m)) {
                 $added[(int) $m[1]] = ['date' => $log['date_mod'], 'user_name' => preg_replace('/\s*\(\d+\)$/', '', (string) $log['user_name'])];
             }
@@ -865,14 +1107,18 @@ class TaskService
 
     private function getHistory(ProjectTask $task, int $limit = 100): array
     {
-        if (!Log::canView()) return ['can_view' => false, 'items' => [], 'total' => null];
+        if (!Log::canView()) {
+            return ['can_view' => false, 'items' => [], 'total' => null];
+        }
         $total = countElementsInTable(Log::getTable(), [
             'itemtype' => ProjectTask::class,
             'items_id' => (int) $task->getID(),
         ]);
         $items = [];
         foreach (Log::getHistoryData($task, 0, max(1, min($limit, 200))) as $entry) {
-            if (empty($entry['display_history'])) continue;
+            if (empty($entry['display_history'])) {
+                continue;
+            }
             $change = html_entity_decode(trim(strip_tags((string) ($entry['change'] ?? ''))), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $field = html_entity_decode(trim(strip_tags((string) ($entry['field'] ?? ''))), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $items[] = [
@@ -890,25 +1136,37 @@ class TaskService
     {
         global $DB;
         $taskIds = [];
-        foreach ($DB->request(['SELECT' => ['id'], 'FROM' => ProjectTask::getTable(), 'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0]]) as $row) $taskIds[(int) $row['id']] = true;
-        if (!isset($taskIds[$source], $taskIds[$target])) return true;
+        foreach ($DB->request(['SELECT' => ['id'], 'FROM' => ProjectTask::getTable(), 'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0]]) as $row) {
+            $taskIds[(int) $row['id']] = true;
+        }
+        if (!isset($taskIds[$source], $taskIds[$target])) {
+            return true;
+        }
 
         $adjacency = [];
         $ids = array_keys($taskIds);
         foreach ($DB->request(['SELECT' => ['projecttasks_id_source', 'projecttasks_id_target'], 'FROM' => ProjectTaskLink::getTable(), 'WHERE' => ['projecttasks_id_source' => $ids]]) as $row) {
             $from = (int) $row['projecttasks_id_source'];
             $to = (int) $row['projecttasks_id_target'];
-            if (isset($taskIds[$from], $taskIds[$to])) $adjacency[$from][] = $to;
+            if (isset($taskIds[$from], $taskIds[$to])) {
+                $adjacency[$from][] = $to;
+            }
         }
         $adjacency[$source][] = $target;
         $stack = [$target];
         $seen = [];
         while ($stack) {
             $node = (int) array_pop($stack);
-            if ($node === $source) return true;
-            if (isset($seen[$node])) continue;
+            if ($node === $source) {
+                return true;
+            }
+            if (isset($seen[$node])) {
+                continue;
+            }
             $seen[$node] = true;
-            foreach ($adjacency[$node] ?? [] as $next) $stack[] = $next;
+            foreach ($adjacency[$node] ?? [] as $next) {
+                $stack[] = $next;
+            }
         }
         return false;
     }
@@ -935,21 +1193,33 @@ class TaskService
     private function getTeamSummaries(array $ids): array
     {
         global $DB;
-        if (!$ids) return [];
+        if (!$ids) {
+            return [];
+        }
         $out = [];
         $cache = [];
         foreach ($DB->request(['FROM' => ProjectTaskTeam::getTable(), 'WHERE' => ['projecttasks_id' => $ids], 'ORDERBY' => ['id ASC']]) as $row) {
             $taskId = (int) $row['projecttasks_id'];
-            if (count($out[$taskId] ?? []) >= 3) continue;
+            if (count($out[$taskId] ?? []) >= 3) {
+                continue;
+            }
             $type = $row['itemtype'];
             $id = (int) $row['items_id'];
             $key = $type . ':' . $id;
-            if (isset($cache[$key])) $name = $cache[$key];
-            elseif ($type === User::class) $name = self::userName($id);
-            elseif ($type === Group::class) $name = Dropdown::getDropdownName(Group::getTable(), $id);
-            elseif ($type === Supplier::class) $name = Dropdown::getDropdownName(Supplier::getTable(), $id);
-            elseif ($type === Contact::class) { $item = new Contact(); $name = $item->getFromDB($id) ? $item->getName() : ('Contato #' . $id); }
-            else continue;
+            if (isset($cache[$key])) {
+                $name = $cache[$key];
+            } elseif ($type === User::class) {
+                $name = self::userName($id);
+            } elseif ($type === Group::class) {
+                $name = Dropdown::getDropdownName(Group::getTable(), $id);
+            } elseif ($type === Supplier::class) {
+                $name = Dropdown::getDropdownName(Supplier::getTable(), $id);
+            } elseif ($type === Contact::class) {
+                $item = new Contact();
+                $name = $item->getFromDB($id) ? $item->getName() : ('Contato #' . $id);
+            } else {
+                continue;
+            }
             $cache[$key] = $name;
             $out[$taskId][] = ['type' => $type, 'id' => $id, 'name' => $name];
         }
@@ -960,34 +1230,48 @@ class TaskService
     {
         $byId = [];
         $children = [];
-        foreach ($tasks as $task) $byId[(int) $task['id']] = $task;
+        foreach ($tasks as $task) {
+            $byId[(int) $task['id']] = $task;
+        }
         foreach ($tasks as $task) {
             $id = (int) $task['id'];
             $parent = (int) ($task['parent_id'] ?? 0);
-            if ($parent <= 0 || !isset($byId[$parent]) || $parent === $id) $parent = 0;
+            if ($parent <= 0 || !isset($byId[$parent]) || $parent === $id) {
+                $parent = 0;
+            }
             $children[$parent][] = $id;
         }
         $ordered = [];
         $visited = [];
         $walk = function (int $id, int $depth) use (&$walk, &$ordered, &$visited, $byId, $children): void {
-            if (isset($visited[$id]) || !isset($byId[$id])) return;
+            if (isset($visited[$id]) || !isset($byId[$id])) {
+                return;
+            }
             $visited[$id] = true;
             $task = $byId[$id];
             $task['depth'] = min(8, max(0, $depth));
             $parent = (int) ($task['parent_id'] ?? 0);
             $task['parent_name'] = $parent > 0 && isset($byId[$parent]) ? (string) $byId[$parent]['name'] : '';
             $ordered[] = $task;
-            foreach ($children[$id] ?? [] as $childId) $walk((int) $childId, $depth + 1);
+            foreach ($children[$id] ?? [] as $childId) {
+                $walk((int) $childId, $depth + 1);
+            }
         };
-        foreach ($children[0] ?? [] as $rootId) $walk((int) $rootId, 0);
-        foreach (array_keys($byId) as $id) $walk((int) $id, 0);
+        foreach ($children[0] ?? [] as $rootId) {
+            $walk((int) $rootId, 0);
+        }
+        foreach (array_keys($byId) as $id) {
+            $walk((int) $id, 0);
+        }
         return $ordered;
     }
 
     private function normalizeTask(array $row, array $states, bool $canUpdate, array $types, array $meta): array
     {
         $stateId = (int) ($row['projectstates_id'] ?? 0);
-        if ($stateId <= 0) $stateId = Config::int('default_task_state_id', $this->firstOpenStateId());
+        if ($stateId <= 0) {
+            $stateId = Config::int('default_task_state_id', $this->firstOpenStateId());
+        }
         $state = $states[$stateId] ?? ['id' => $stateId, 'name' => 'Estado inicial', 'color' => '#64748b', 'is_finished' => false];
         $start = $row['plan_start_date'] ?? null;
         $end = $row['plan_end_date'] ?? null;
@@ -996,7 +1280,9 @@ class TaskService
         $typeId = (int) ($row['projecttasktypes_id'] ?? 0);
         $priority = max(1, min(6, (int) ($meta['priority'] ?? 3)));
         $requesterId = max(0, (int) ($meta['requester_users_id'] ?? 0));
-        if ($requesterId <= 0) $requesterId = max(0, (int) ($row['users_id'] ?? 0));
+        if ($requesterId <= 0) {
+            $requesterId = max(0, (int) ($row['users_id'] ?? 0));
+        }
         return [
             'id' => (int) $row['id'],
             'projects_id' => (int) $row['projects_id'],
@@ -1050,9 +1336,13 @@ class TaskService
 
     private function progressForState(int $stateId, int $fallback): int
     {
-        if ($stateId <= 0) return 0;
+        if ($stateId <= 0) {
+            return 0;
+        }
         $state = $this->references->getStateMap()[$stateId] ?? null;
-        if ($state && !empty($state['is_finished'])) return 100;
+        if ($state && !empty($state['is_finished'])) {
+            return 100;
+        }
         return $this->meta->getStateProgress($stateId, $fallback);
     }
 
@@ -1068,9 +1358,13 @@ class TaskService
     /** Same requester rule for create and update: an explicit requester must be a visible user. */
     private function validRequester(array $input): bool
     {
-        if (!array_key_exists('requester_users_id', $input)) return true;
+        if (!array_key_exists('requester_users_id', $input)) {
+            return true;
+        }
         $requesterId = max(0, (int) $input['requester_users_id']);
-        if ($requesterId === 0 || $requesterId === (int) Session::getLoginUserID()) return true;
+        if ($requesterId === 0 || $requesterId === (int) Session::getLoginUserID()) {
+            return true;
+        }
         $requester = new User();
         return $requester->getFromDB($requesterId) && $requester->canViewItem();
     }
@@ -1088,15 +1382,23 @@ class TaskService
 
     private function firstOpenStateId(): int
     {
-        foreach ($this->references->getProjectStates() as $state) if (empty($state['is_finished'])) return (int) $state['id'];
-        foreach ($this->references->getProjectStates() as $state) return (int) $state['id'];
+        foreach ($this->references->getProjectStates() as $state) {
+            if (empty($state['is_finished'])) {
+                return (int) $state['id'];
+            }
+        }
+        foreach ($this->references->getProjectStates() as $state) {
+            return (int) $state['id'];
+        }
         return 0;
     }
 
     private function date(mixed $value): ?string
     {
         $value = trim((string) $value);
-        if ($value === '') return null;
+        if ($value === '') {
+            return null;
+        }
         $ts = strtotime($value);
         return $ts ? date('Y-m-d H:i:s', $ts) : null;
     }

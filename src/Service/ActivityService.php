@@ -17,12 +17,14 @@ class ActivityService
             return [];
         }
         $items = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => self::TABLE,
             'WHERE' => ['projecttasks_id' => $taskId],
             'ORDERBY' => ['date_creation DESC', 'id DESC'],
             'LIMIT' => max(1, min($limit, 500)),
-        ]) as $row) {
+            ]) as $row
+        ) {
             $canDelete = $task->canUpdateItem() && ((int) ($row['users_id'] ?? 0) === (int) Session::getLoginUserID() || Session::haveRight('config', UPDATE));
             $items[] = $this->normalize($row, $canDelete);
         }
@@ -81,10 +83,12 @@ class ActivityService
         }
 
         $taskNames = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => ProjectTask::getTable(),
             'WHERE' => ['projects_id' => $projectId, 'is_deleted' => 0, 'is_template' => 0],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $task = new ProjectTask();
             $task->getFromResultSet($row);
             if (!$task->canViewItem()) {
@@ -102,11 +106,13 @@ class ActivityService
             ['date_creation' => ['>=', $start . ' 00:00:00']],
             ['date_creation' => ['<=', $end . ' 23:59:59']],
         ];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => self::TABLE,
             'WHERE' => $where,
             'ORDERBY' => ['date_creation ASC', 'id ASC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $items[] = $this->normalize($row, false) + [
                 'task_name' => $taskNames[(int) $row['projecttasks_id']] ?? ('Tarefa #' . $row['projecttasks_id']),
             ];

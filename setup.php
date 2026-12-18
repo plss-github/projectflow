@@ -10,7 +10,7 @@ if (!defined('GLPI_ROOT')) {
     die('Direct access not allowed');
 }
 
-define('PLUGIN_PROJECTFLOW_VERSION', '3.5.5');
+define('PLUGIN_PROJECTFLOW_VERSION', '3.5.6');
 define('PLUGIN_PROJECTFLOW_GLPI_MIN', '11.0.0');
 define('PLUGIN_PROJECTFLOW_GLPI_MAX', '11.0.99');
 
@@ -76,8 +76,10 @@ function plugin_init_projectflow(): void
     try {
         $pfInfo = ['name' => PLUGIN_PROJECTFLOW_DISPLAY_NAME, 'author' => PLUGIN_PROJECTFLOW_AUTHOR, 'license' => PLUGIN_PROJECTFLOW_LICENSE];
         $pfStamp = sha1(implode('|', $pfInfo));
-        if (\GlpiPlugin\Projectflow\Config::get('plugin_info_stamp', '') !== $pfStamp
-            && $GLOBALS['DB']->tableExists('glpi_plugin_projectflow_configs')) {
+        if (
+            \GlpiPlugin\Projectflow\Config::get('plugin_info_stamp', '') !== $pfStamp
+            && $GLOBALS['DB']->tableExists('glpi_plugin_projectflow_configs')
+        ) {
             $GLOBALS['DB']->update('glpi_plugins', $pfInfo, ['directory' => 'projectflow']);
             \GlpiPlugin\Projectflow\Config::set('plugin_info_stamp', $pfStamp);
         }
@@ -229,7 +231,9 @@ function plugin_projectflow_menu_links(array $links = []): array
         $out['template'] = $base . '/templates.php';
     }
     foreach ($links as $key => $url) {
-        if (in_array($key, ['search', 'add', 'template', 'lists', 'summary_kanban'], true)) continue;
+        if (in_array($key, ['search', 'add', 'template', 'lists', 'summary_kanban'], true)) {
+            continue;
+        }
         // "Minhas tarefas" (key is an HTML label) -> Project Flow task center
         if (is_string($url) && stripos($url, 'projecttask') !== false) {
             $out[$key] = $base . '/tasks.php?scope=mine';
@@ -253,7 +257,9 @@ function plugin_projectflow_menu_links(array $links = []): array
         // After "Kanban global" (array order = header order).
         $out['<i class="ti ti-archive" title="Projetos arquivados"></i><span class="d-none d-xxl-block">Arquivados</span>'] = $base . '/archived.php';
     }
-    if (isset($links['lists'])) $out['lists'] = $links['lists'];
+    if (isset($links['lists'])) {
+        $out['lists'] = $links['lists'];
+    }
     return $out;
 }
 

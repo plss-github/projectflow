@@ -26,12 +26,16 @@ class NotificationService
         $team = ProjectTaskTeam::getTeamFor($taskId, true);
         foreach ($team[User::class] ?? [] as $member) {
             $uid = (int) ($member['items_id'] ?? 0);
-            if ($uid > 0) $ids[$uid] = true;
+            if ($uid > 0) {
+                $ids[$uid] = true;
+            }
         }
         $groups = [];
         foreach ($team[Group::class] ?? [] as $member) {
             $gid = (int) ($member['items_id'] ?? 0);
-            if ($gid > 0) $groups[] = $gid;
+            if ($gid > 0) {
+                $groups[] = $gid;
+            }
         }
         return array_keys($ids + array_flip($this->groupUserIds($groups)));
     }
@@ -40,11 +44,15 @@ class NotificationService
     {
         global $DB;
         $groupIds = array_values(array_filter(array_map('intval', $groupIds)));
-        if ($groupIds === [] || !$DB->tableExists(Group_User::getTable())) return [];
+        if ($groupIds === [] || !$DB->tableExists(Group_User::getTable())) {
+            return [];
+        }
         $ids = [];
         foreach ($DB->request(['SELECT' => ['users_id'], 'FROM' => Group_User::getTable(), 'WHERE' => ['groups_id' => $groupIds]]) as $row) {
             $uid = (int) $row['users_id'];
-            if ($uid > 0) $ids[$uid] = true;
+            if ($uid > 0) {
+                $ids[$uid] = true;
+            }
         }
         return array_keys($ids);
     }
@@ -56,18 +64,27 @@ class NotificationService
         $entityId = (int) ($task->fields['entities_id'] ?? 0);
         $sender = \Config::getAdminEmailSender($entityId);
         $senderEmail = (string) ($sender['email'] ?? '');
-        if ($senderEmail === '') return 0;
+        if ($senderEmail === '') {
+            return 0;
+        }
         $senderName = (string) ($sender['name'] ?? 'GLPI');
         $queued = 0;
         foreach (array_unique(array_map('intval', $userIds)) as $uid) {
-            if ($uid <= 0) continue;
+            if ($uid <= 0) {
+                continue;
+            }
             try {
                 $user = new User();
-                if (!$user->getFromDB($uid) || empty($user->fields['is_active']) || !empty($user->fields['is_deleted'])) continue;
+                if (!$user->getFromDB($uid) || empty($user->fields['is_active']) || !empty($user->fields['is_deleted'])) {
+                    continue;
+                }
                 $email = UserEmail::getDefaultForUser($uid);
-                if ($email === '') continue;
+                if ($email === '') {
+                    continue;
+                }
                 $q = new QueuedNotification();
-                if ($q->add([
+                if (
+                    $q->add([
                     'itemtype' => ProjectTask::class,
                     'items_id' => $taskId,
                     'entities_id' => $entityId,
@@ -82,7 +99,8 @@ class NotificationService
                     'name' => $subject,
                     'body_text' => $body,
                     'body_html' => '<p>' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</p>',
-                ])) {
+                    ])
+                ) {
                     $queued++;
                 }
             } catch (Throwable $e) {

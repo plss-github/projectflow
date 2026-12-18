@@ -17,12 +17,16 @@ class TaskController
     {
         $tasks = new TaskService();
         $task = $tasks->getTask($taskId);
-        if ($task === null) return null;
+        if ($task === null) {
+            return null;
+        }
 
         // The task screen only needs the project context (name/link/entity): avoid loading the
         // full project workspace (worklogs, history, documents, costs...) on every task open.
         $project = (new ProjectService())->getProjectSummary((int) $task['projects_id']);
-        if ($project === null) return null;
+        if ($project === null) {
+            return null;
+        }
 
         $refs = new ReferenceService();
         $meetings = (new MeetingService())->getForTask($taskId);
@@ -43,14 +47,24 @@ class TaskController
         // Single timeline (as GLPI's ITIL timeline): comments, executions, meetings and dependencies,
         // newest first, ordered by when each entry was recorded.
         $timeline = [];
-        foreach ($task['activities'] ?? [] as $item) $timeline[] = ['kind' => 'comment', 'at' => (string) ($item['date_creation'] ?? ''), 'item' => $item];
-        foreach ($task['worklogs'] ?? [] as $item) $timeline[] = ['kind' => 'execution', 'at' => (string) ($item['date_creation'] ?: $item['work_date']), 'item' => $item];
-        foreach ($meetings as $item) $timeline[] = ['kind' => 'meeting', 'at' => (string) ($item['date_creation'] ?? $item['start_at']), 'item' => $item];
-        foreach ($task['dependencies'] ?? [] as $item) $timeline[] = ['kind' => 'dependency', 'at' => (string) ($item['date'] ?? ''), 'item' => $item];
+        foreach ($task['activities'] ?? [] as $item) {
+            $timeline[] = ['kind' => 'comment', 'at' => (string) ($item['date_creation'] ?? ''), 'item' => $item];
+        }
+        foreach ($task['worklogs'] ?? [] as $item) {
+            $timeline[] = ['kind' => 'execution', 'at' => (string) ($item['date_creation'] ?: $item['work_date']), 'item' => $item];
+        }
+        foreach ($meetings as $item) {
+            $timeline[] = ['kind' => 'meeting', 'at' => (string) ($item['date_creation'] ?? $item['start_at']), 'item' => $item];
+        }
+        foreach ($task['dependencies'] ?? [] as $item) {
+            $timeline[] = ['kind' => 'dependency', 'at' => (string) ($item['date'] ?? ''), 'item' => $item];
+        }
         $costService = new TaskCostService();
         $costCtx = $costService->context($taskId);
         $costs = $costService->forTask($taskId);
-        foreach ($costs as $item) $timeline[] = ['kind' => 'cost', 'at' => $item['date_creation'], 'item' => $item];
+        foreach ($costs as $item) {
+            $timeline[] = ['kind' => 'cost', 'at' => $item['date_creation'], 'item' => $item];
+        }
         usort($timeline, static fn(array $a, array $b): int => strcmp($b['at'], $a['at']));
         $timelineCounts = array_count_values(array_column($timeline, 'kind'));
 

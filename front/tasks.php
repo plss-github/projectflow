@@ -2,7 +2,6 @@
 
 use GlpiPlugin\Projectflow\Application\TasksController;
 
-
 Session::checkLoginUser();
 if (!ProjectTask::canView()) {
     Html::displayRightError();

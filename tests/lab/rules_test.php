@@ -1,4 +1,5 @@
 <?php
+
 // Cenário das regras de negócio (GLPI 11). Uso: docker compose cp tests/lab/rules_test.php glpi:/tmp/ && docker compose exec glpi php /tmp/rules_test.php
 // Cria regras, grupos, estados e projetos de teste no banco: rode só em laboratório.
 if (PHP_SAPI !== 'cli') {
@@ -23,22 +24,38 @@ Session::init($auth);
 Session::changeActiveEntities(0, true);
 
 $fails = 0;
-function check(string $label, bool $ok, $extra = ''): void { global $fails; echo ($ok ? 'PASS ' : 'FAIL ') . $label . ($ok ? '' : '  -> ' . json_encode($extra, JSON_UNESCAPED_UNICODE)), "\n"; $fails += $ok ? 0 : 1; }
-function uid(string $n): int { $u = new User(); $u->getFromDBbyName($n); return (int) $u->getID(); }
+function check(string $label, bool $ok, $extra = ''): void
+{
+    global $fails;
+    echo ($ok ? 'PASS ' : 'FAIL ') . $label . ($ok ? '' : '  -> ' . json_encode($extra, JSON_UNESCAPED_UNICODE)), "\n";
+    $fails += $ok ? 0 : 1;
+}
+function uid(string $n): int
+{
+    $u = new User();
+    $u->getFromDBbyName($n);
+    return (int) $u->getID();
+}
 
 global $DB;
 // clean previous runs
 $DB->delete('glpi_rules', ['sub_type' => [RuleProject::class, RuleProjectTask::class]]);
 
-function makeRule(string $class, string $name, int $condition, array $criteria, array $actions, string $match = 'AND'): int {
+function makeRule(string $class, string $name, int $condition, array $criteria, array $actions, string $match = 'AND'): int
+{
     $rule = new $class();
     $id = (int) $rule->add(['name' => $name, 'sub_type' => $class, 'match' => $match, 'is_active' => 1, 'condition' => $condition, 'entities_id' => 0, 'is_recursive' => 1]);
-    foreach ($criteria as [$c, $cond, $pattern]) (new RuleCriteria())->add(['rules_id' => $id, 'criteria' => $c, 'condition' => $cond, 'pattern' => $pattern]);
-    foreach ($actions as [$type, $field, $value]) (new RuleAction())->add(['rules_id' => $id, 'action_type' => $type, 'field' => $field, 'value' => $value]);
+    foreach ($criteria as [$c, $cond, $pattern]) {
+        (new RuleCriteria())->add(['rules_id' => $id, 'criteria' => $c, 'condition' => $cond, 'pattern' => $pattern]);
+    }
+    foreach ($actions as [$type, $field, $value]) {
+        (new RuleAction())->add(['rules_id' => $id, 'action_type' => $type, 'field' => $field, 'value' => $value]);
+    }
     return $id;
 }
 
-$tech = uid('tech'); $normal = uid('normal');
+$tech = uid('tech');
+$normal = uid('normal');
 $group = (int) (new Group())->add(['name' => 'Infra PF ' . time(), 'entities_id' => 0, 'is_recursive' => 1, 'is_manager' => 1]);
 $state = (int) (new ProjectState())->add(['name' => 'Em análise ' . time(), 'color' => '#ff0000']);
 $ttype = (int) (new ProjectTaskType())->add(['name' => 'Entrega ' . time()]);
@@ -86,12 +103,21 @@ check('lista de regras tem tarefas', (bool) array_filter($labels, fn($l) => str_
 $links = array_column(RuleCollection::getRules(), 'link');
 check('link da regra', in_array('/plugins/projectflow/front/ruleproject.php', $links, true), $links);
 
-$svc = new ProjectService(); $tasks = new TaskService(); $meta = new MetaService();
-$team = function (int $pid): array { global $DB; $r = []; foreach ($DB->request(['FROM' => 'glpi_projectteams', 'WHERE' => ['projects_id' => $pid]]) as $row) $r[] = $row['itemtype'] . ':' . $row['items_id']; return $r; };
+$svc = new ProjectService();
+$tasks = new TaskService();
+$meta = new MetaService();
+$team = function (int $pid): array {
+    global $DB;
+    $r = [];
+    foreach ($DB->request(['FROM' => 'glpi_projectteams', 'WHERE' => ['projects_id' => $pid]]) as $row) {
+        $r[] = $row['itemtype'] . ':' . $row['items_id'];
+    } return $r;
+};
 
 // 1. project via Project Flow
 $pid = (int) $svc->create(['name' => 'Implantação Service Desk', 'risk_level' => 'normal', 'priority' => 3]);
-$p = new Project(); $p->getFromDB($pid);
+$p = new Project();
+$p->getFromDB($pid);
 check('PF: prioridade 5 (campo nativo)', (int) $p->fields['priority'] === 5, $p->fields['priority']);
 $m = $meta->getForProject($pid);
 check('PF: risco alto (sobrepõe o formulário)', $m['risk_level'] === 'high', $m);
@@ -105,7 +131,8 @@ check('PF: meta da tarefa copiada', (int) $meta->getTaskMeta((int) ($byName['Ent
 
 // 2. update rule
 $svc->update($pid, ['risk_level' => 'critical']);
-$p->getFromDB($pid); $m = $meta->getForProject($pid);
+$p->getFromDB($pid);
+$m = $meta->getForProject($pid);
 check('PF update: saúde crítica', $m['health'] === 'critical', $m);
 check('PF update: estado', (int) $p->fields['projectstates_id'] === $state, $p->fields['projectstates_id']);
 $before = count($rows);
@@ -140,7 +167,8 @@ check('Tarefa: equipe com normal', countElementsInTable('glpi_projecttaskteams',
 check('Tarefa: normal na equipe do projeto', in_array("User:$normal", $team($oid)), $team($oid));
 $tid2 = (int) $tasks->create($oid, ['name' => 'Kickoff']);
 $tasks->update($tid2, ['is_milestone' => 1]);
-$t = new ProjectTask(); $t->getFromDB($tid2);
+$t = new ProjectTask();
+$t->getFromDB($tid2);
 check('Tarefa update: marco vira tipo Entrega', (int) $t->fields['projecttasktypes_id'] === $ttype, $t->fields['projecttasktypes_id']);
 $tasks->update($tid2, ['name' => 'Homologação do kickoff']);
 check('Tarefa update: renomeada casa a regra', (int) $meta->getTaskMeta($tid2)['priority'] === 6, $meta->getTaskMeta($tid2));
@@ -152,7 +180,9 @@ check('Tarefa nativa: prioridade 6', (int) $meta->getTaskMeta($tid3)['priority']
 $r = new RuleProject();
 check('rótulo da ação risco', $r->getActionValue('_pf_risk_level', 'assign', 'high') === 'Alto');
 check('rótulo do template', $r->getActionValue('_pf_apply_template', 'assign', $tpl) === 'TPL Implantação');
-ob_start(); $r->displayAdditionalRuleAction($r->getAction('_pf_risk_level'), 'high'); $html = ob_get_clean();
+ob_start();
+$r->displayAdditionalRuleAction($r->getAction('_pf_risk_level'), 'high');
+$html = ob_get_clean();
 check('select do risco', str_contains($html, 'Crítico') && str_contains($html, '<select'), substr($html, 0, 200));
 check('padrão do critério', $r->getCriteriaDisplayPattern('_pf_risk_level', Rule::PATTERN_IS, 'critical') === 'Crítico');
 

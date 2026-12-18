@@ -49,7 +49,9 @@ class Automation extends CommonDBTM
             $team = ProjectTaskTeam::getTeamFor($taskId, true);
             foreach ($team[User::class] ?? [] as $member) {
                 $uid = (int) ($member['items_id'] ?? 0);
-                if ($uid > 0) $recipientIds[$uid] = true;
+                if ($uid > 0) {
+                    $recipientIds[$uid] = true;
+                }
             }
 
             // Expand direct group assignments so a task assigned only to a group
@@ -57,16 +59,22 @@ class Automation extends CommonDBTM
             $groupIds = [];
             foreach ($team[Group::class] ?? [] as $member) {
                 $gid = (int) ($member['items_id'] ?? 0);
-                if ($gid > 0) $groupIds[$gid] = true;
+                if ($gid > 0) {
+                    $groupIds[$gid] = true;
+                }
             }
             if ($groupIds !== [] && class_exists(Group_User::class) && $DB->tableExists(Group_User::getTable())) {
-                foreach ($DB->request([
+                foreach (
+                    $DB->request([
                     'SELECT' => ['users_id'],
                     'FROM' => Group_User::getTable(),
                     'WHERE' => ['groups_id' => array_keys($groupIds)],
-                ]) as $groupUser) {
+                    ]) as $groupUser
+                ) {
                     $uid = (int) ($groupUser['users_id'] ?? 0);
-                    if ($uid > 0) $recipientIds[$uid] = true;
+                    if ($uid > 0) {
+                        $recipientIds[$uid] = true;
+                    }
                 }
             }
             if (!empty($projectTask->fields['users_id'])) {

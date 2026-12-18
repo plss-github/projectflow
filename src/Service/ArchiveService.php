@@ -23,7 +23,9 @@ class ArchiveService
     public static function ensureTable(): void
     {
         global $DB;
-        if ($DB->tableExists(self::TABLE)) return;
+        if ($DB->tableExists(self::TABLE)) {
+            return;
+        }
         $DB->doQuery("CREATE TABLE IF NOT EXISTS `" . self::TABLE . "` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
             `projects_id` INT UNSIGNED NOT NULL,
@@ -39,9 +41,13 @@ class ArchiveService
     public static function archivedIds(): array
     {
         global $DB;
-        if (self::$ids !== null) return self::$ids;
+        if (self::$ids !== null) {
+            return self::$ids;
+        }
         self::$ids = [];
-        if (!$DB->tableExists(self::TABLE)) return self::$ids;
+        if (!$DB->tableExists(self::TABLE)) {
+            return self::$ids;
+        }
         foreach ($DB->request(['SELECT' => ['projects_id'], 'FROM' => self::TABLE]) as $r) {
             self::$ids[(int) $r['projects_id']] = true;
         }
@@ -57,9 +63,13 @@ class ArchiveService
     public static function info(int $projectId): ?array
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return null;
+        if (!$DB->tableExists(self::TABLE)) {
+            return null;
+        }
         $it = $DB->request(['FROM' => self::TABLE, 'WHERE' => ['projects_id' => $projectId], 'LIMIT' => 1]);
-        if (!$it->count()) return null;
+        if (!$it->count()) {
+            return null;
+        }
         $row = $it->current();
         return ['user_name' => (int) $row['users_id'] ? (string) getUserName((int) $row['users_id']) : '', 'date' => (string) $row['date_archived']];
     }
@@ -72,7 +82,9 @@ class ArchiveService
 
     public function archive(int $projectId): array
     {
-        if (!self::canArchive($projectId)) return ['ok' => false, 'message' => 'Você não pode arquivar este projeto.'];
+        if (!self::canArchive($projectId)) {
+            return ['ok' => false, 'message' => 'Você não pode arquivar este projeto.'];
+        }
         global $DB;
         self::ensureTable();
         if (!self::isArchived($projectId)) {
@@ -90,9 +102,13 @@ class ArchiveService
 
     public function unarchive(int $projectId): array
     {
-        if (!self::canArchive($projectId)) return ['ok' => false, 'message' => 'Você não pode desarquivar este projeto.'];
+        if (!self::canArchive($projectId)) {
+            return ['ok' => false, 'message' => 'Você não pode desarquivar este projeto.'];
+        }
         global $DB;
-        if ($DB->tableExists(self::TABLE)) $DB->delete(self::TABLE, ['projects_id' => $projectId]);
+        if ($DB->tableExists(self::TABLE)) {
+            $DB->delete(self::TABLE, ['projects_id' => $projectId]);
+        }
         self::$ids = null;
         return ['ok' => true, 'message' => 'Desarquivado: voltou para as listas.'];
     }
@@ -100,27 +116,39 @@ class ArchiveService
     public static function forget(int $projectId): void
     {
         global $DB;
-        if ($DB->tableExists(self::TABLE)) $DB->delete(self::TABLE, ['projects_id' => $projectId]);
+        if ($DB->tableExists(self::TABLE)) {
+            $DB->delete(self::TABLE, ['projects_id' => $projectId]);
+        }
         self::$ids = null;
     }
 
     /** Project of a write request (project or task endpoint), when it is archived. */
     public static function blocksWrite(string $endpoint, string $action, array $input): bool
     {
-        if (!self::archivedIds()) return false;
+        if (!self::archivedIds()) {
+            return false;
+        }
         if ($endpoint === 'project') {
-            if (in_array($action, ['archive', 'unarchive', 'favorite', 'report_generate', 'report_ai', 'template_info', 'create', 'template_create'], true)) return false;
+            if (in_array($action, ['archive', 'unarchive', 'favorite', 'report_generate', 'report_ai', 'template_info', 'create', 'template_create'], true)) {
+                return false;
+            }
             $pid = (int) ($input['project_id'] ?? $input['id'] ?? 0);
             return $pid > 0 && self::isArchived($pid);
         }
-        if ($action === 'get' || str_starts_with($action, 'asset_search')) return false;
-        if ($action === 'create') return self::isArchived((int) ($input['project_id'] ?? 0));
+        if ($action === 'get' || str_starts_with($action, 'asset_search')) {
+            return false;
+        }
+        if ($action === 'create') {
+            return self::isArchived((int) ($input['project_id'] ?? 0));
+        }
         $taskId = (int) ($input['task_id'] ?? $input['id'] ?? 0);
         if ($taskId <= 0) {
             $ids = array_filter(array_map('intval', (array) ($input['ids'] ?? $input['task_ids'] ?? [])));
             $taskId = (int) (reset($ids) ?: 0);
         }
-        if ($taskId <= 0) return isset($input['project_id']) && self::isArchived((int) $input['project_id']);
+        if ($taskId <= 0) {
+            return isset($input['project_id']) && self::isArchived((int) $input['project_id']);
+        }
         $task = new \ProjectTask();
         return $task->getFromDB($taskId) && self::isArchived((int) $task->fields['projects_id']);
     }
