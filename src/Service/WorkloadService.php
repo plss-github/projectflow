@@ -54,7 +54,9 @@ class WorkloadService
     public function build(array $opts = []): array
     {
         global $DB;
-        if (!Project::canView() && !ProjectTask::canView()) return ['ok' => false, 'message' => 'Sem permissão.'];
+        if (!Project::canView() && !ProjectTask::canView()) {
+            return ['ok' => false, 'message' => 'Sem permissão.'];
+        }
 
         $mode = ($opts['mode'] ?? 'remaining') === 'plan' ? 'plan' : 'remaining';
         $weeks = max(1, min(self::MAX_WEEKS, (int) ($opts['weeks'] ?? 8)));
@@ -80,7 +82,9 @@ class WorkloadService
         }
 
         $visible = (new ProjectService())->getAccessibleProjectIndex(null);
-        if ($projectFilter && !isset($visible[$projectFilter])) return ['ok' => false, 'message' => 'Projeto não encontrado ou sem acesso.'];
+        if ($projectFilter && !isset($visible[$projectFilter])) {
+            return ['ok' => false, 'message' => 'Projeto não encontrado ou sem acesso.'];
+        }
 
         $states = $this->references->getStateMap();
         $defaultState = Config::int('default_task_state_id', 0);
@@ -114,17 +118,21 @@ class WorkloadService
         }
 
         $tasks = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ["$tt.id", "$tt.name", "$tt.projects_id", "$tt.entities_id", "$tt.plan_start_date", "$tt.plan_end_date",
                 "$tt.planned_duration", "$tt.percent_done", "$tt.projectstates_id", "$pt.name AS project_name", "$pt.entities_id AS project_entity"],
             'FROM' => $tt,
             'INNER JOIN' => [$pt => ['ON' => [$tt => 'projects_id', $pt => 'id']]],
             'WHERE' => $where,
             'LIMIT' => 20000,
-        ]) as $row) {
+            ]) as $row
+        ) {
             $stateId = (int) $row['projectstates_id'] ?: $defaultState;
             $finished = !empty($states[$stateId]['is_finished']) || (int) $row['percent_done'] >= 100;
-            if ($mode === 'remaining' && $finished) continue;
+            if ($mode === 'remaining' && $finished) {
+                continue;
+            }
             $tasks[(int) $row['id']] = $row + ['_finished' => $finished];
         }
 
@@ -132,8 +140,10 @@ class WorkloadService
         $team = [];
         if ($tasks) {
             foreach (array_chunk(array_keys($tasks), 1000) as $chunk) {
-                foreach ($DB->request(['SELECT' => ['projecttasks_id', 'itemtype', 'items_id'], 'FROM' => ProjectTaskTeam::getTable(),
-                    'WHERE' => ['projecttasks_id' => $chunk, 'itemtype' => [User::class, Group::class]]]) as $r) {
+                foreach (
+                    $DB->request(['SELECT' => ['projecttasks_id', 'itemtype', 'items_id'], 'FROM' => ProjectTaskTeam::getTable(),
+                    'WHERE' => ['projecttasks_id' => $chunk, 'itemtype' => [User::class, Group::class]]]) as $r
+                ) {
                     $team[(int) $r['projecttasks_id']][] = ($r['itemtype'] === User::class ? 'user' : 'group') . ':' . (int) $r['items_id'];
                 }
             }
@@ -149,27 +159,39 @@ class WorkloadService
             $groupMembers['group:' . $groupFilter] = true;
         }
         if ($projectFilter) {
-            foreach ($DB->request(['SELECT' => ['itemtype', 'items_id'], 'FROM' => ProjectTeam::getTable(),
-                'WHERE' => ['projects_id' => $projectFilter, 'itemtype' => [User::class, Group::class]]]) as $r) {
+            foreach (
+                $DB->request(['SELECT' => ['itemtype', 'items_id'], 'FROM' => ProjectTeam::getTable(),
+                'WHERE' => ['projects_id' => $projectFilter, 'itemtype' => [User::class, Group::class]]]) as $r
+            ) {
                 $rowKeys[($r['itemtype'] === User::class ? 'user' : 'group') . ':' . (int) $r['items_id']] = true;
             }
         }
         foreach ($tasks as $id => $task) {
             $pid = (int) $task['projects_id'];
-            if (!isset($visible[$pid])) continue;
-            if ($projectFilter && $pid !== $projectFilter) continue;
+            if (!isset($visible[$pid])) {
+                continue;
+            }
+            if ($projectFilter && $pid !== $projectFilter) {
+                continue;
+            }
             $keys = $team[$id] ?? ['none:0'];
-            foreach ($keys as $k) $rowKeys[$k] = true;
+            foreach ($keys as $k) {
+                $rowKeys[$k] = true;
+            }
         }
         if ($groupFilter) {
             // Group filter: only the group and its members; in the global view members with no
             // load are listed too (free capacity is the point).
-            if (!$projectFilter) $rowKeys += array_filter($groupMembers, static fn($k) => str_starts_with($k, 'user:'), ARRAY_FILTER_USE_KEY);
+            if (!$projectFilter) {
+                $rowKeys += array_filter($groupMembers, static fn($k) => str_starts_with($k, 'user:'), ARRAY_FILTER_USE_KEY);
+            }
             $rowKeys = array_intersect_key($rowKeys, $groupMembers);
         }
 
         $rows = [];
-        foreach (array_keys($rowKeys) as $key) $rows[$key] = $this->emptyRow($key, $weeks);
+        foreach (array_keys($rowKeys) as $key) {
+            $rows[$key] = $this->emptyRow($key, $weeks);
+        }
 
         // ---- distribute task hours ----
         $unscheduled = 0;
@@ -177,28 +199,41 @@ class WorkloadService
         foreach ($tasks as $id => $task) {
             $keys = $team[$id] ?? ['none:0'];
             $mine = array_values(array_filter($keys, static fn($k) => isset($rows[$k])));
-            if (!$mine) continue;
+            if (!$mine) {
+                continue;
+            }
             $pid = (int) $task['projects_id'];
             $isVisible = isset($visible[$pid]);
             // "Sem responsável" only gathers unassigned tasks the user can see (and, in a project, of that project).
-            if (!isset($team[$id]) && (!$isVisible || ($projectFilter && $pid !== $projectFilter))) continue;
+            if (!isset($team[$id]) && (!$isVisible || ($projectFilter && $pid !== $projectFilter))) {
+                continue;
+            }
             $planned = (int) $task['planned_duration'];
             if ($planned <= 0) {
                 if ($isVisible && (!$projectFilter || $pid === $projectFilter)) {
-                    foreach ($mine as $k) $rows[$k]['no_estimate']++;
+                    foreach ($mine as $k) {
+                        $rows[$k]['no_estimate']++;
+                    }
                     $noEstimate[$id] = true;
                 }
                 continue;
             }
             $seconds = $mode === 'remaining' ? (int) round($planned * max(0, 100 - (int) $task['percent_done']) / 100) : $planned;
-            if ($seconds <= 0) continue;
+            if ($seconds <= 0) {
+                continue;
+            }
 
             [$from, $to, $overdue] = $this->period($task, $mode);
-            if ($from === null) { $unscheduled++; continue; }
+            if ($from === null) {
+                $unscheduled++;
+                continue;
+            }
             $calendarId = $this->calendarForEntity((int) $task['project_entity']);
             $days = $this->workingDays($calendarId, $from, $to);
             // Nothing workable in the period (weekend, holiday, overdue on a Sunday): next working day.
-            if (!$days) $days = [$this->nextWorkingDay($calendarId, $from) => 1];
+            if (!$days) {
+                $days = [$this->nextWorkingDay($calendarId, $from) => 1];
+            }
             $share = $seconds / count($keys);
             $weights = array_sum($days);
 
@@ -206,17 +241,23 @@ class WorkloadService
             foreach ($mine as $k) {
                 $byWeek = [];
                 foreach ($days as $day => $w) {
-                    if ($day < $this->windowStart || $day > $this->windowEnd) continue;
+                    if ($day < $this->windowStart || $day > $this->windowEnd) {
+                        continue;
+                    }
                     $idx = intdiv((int) ((strtotime($day) - $startTs) / self::DAY), 7);
                     $byWeek[$idx] = ($byWeek[$idx] ?? 0) + $share * $w / $weights;
                 }
-                if (!$byWeek) continue;
+                if (!$byWeek) {
+                    continue;
+                }
                 $bucket = !$isVisible ? 'hidden' : (($projectFilter && $pid !== $projectFilter) ? 'other' : 'main');
                 foreach ($byWeek as $idx => $sec) {
                     $min = $sec / 60;
                     $rows[$k]['load'][$idx]['total'] += $min;
                     $rows[$k]['load'][$idx][$bucket] += $min;
-                    if ($overdue) $rows[$k]['load'][$idx]['overdue'] += $min;
+                    if ($overdue) {
+                        $rows[$k]['load'][$idx]['overdue'] += $min;
+                    }
                 }
                 if ($isVisible) {
                     $taskInfo ??= [
@@ -265,11 +306,15 @@ class WorkloadService
             $row['initials'] = $this->initials($row['name']);
             $peak = 0;
             foreach ($row['load'] as $i => &$cell) {
-                foreach (['total', 'main', 'other', 'hidden', 'overdue'] as $f) $cell[$f] = (int) round($cell[$f]);
+                foreach (['total', 'main', 'other', 'hidden', 'overdue'] as $f) {
+                    $cell[$f] = (int) round($cell[$f]);
+                }
                 $cap = (int) $row['capacity'][$i];
                 $cell['pct'] = $cap > 0 ? (int) round($cell['total'] * 100 / $cap) : null;
                 $cell['no_capacity'] = $type === 'user' && $cap <= 0 && $cell['total'] > 0;
-                if ($cell['pct'] !== null) $peak = max($peak, $cell['pct']);
+                if ($cell['pct'] !== null) {
+                    $peak = max($peak, $cell['pct']);
+                }
             }
             unset($cell);
             $row['total'] = array_sum(array_column($row['load'], 'total'));
@@ -280,7 +325,9 @@ class WorkloadService
             if ($type === 'user') {
                 $sumLoad += $row['total'];
                 $sumCap += $row['capacity_total'];
-                if ($row['overloaded_weeks']) $overloaded++;
+                if ($row['overloaded_weeks']) {
+                    $overloaded++;
+                }
             }
             usort($row['tasks'], static fn($a, $b) => strcmp($a['to'], $b['to']) ?: ($a['id'] <=> $b['id']));
             $out[] = $row;
@@ -331,11 +378,19 @@ class WorkloadService
         $end = $task['plan_end_date'] ? substr((string) $task['plan_end_date'], 0, 10) : null;
         $start ??= $end;
         $end ??= $start;
-        if ($start === null) return [null, null, false];
-        if ($end < $start) [$start, $end] = [$end, $start];
+        if ($start === null) {
+            return [null, null, false];
+        }
+        if ($end < $start) {
+            [$start, $end] = [$end, $start];
+        }
         if ($mode === 'remaining') {
-            if ($end < $this->today) return [$this->today, $this->today, true];
-            if ($start < $this->today) $start = $this->today;
+            if ($end < $this->today) {
+                return [$this->today, $this->today, true];
+            }
+            if ($start < $this->today) {
+                $start = $this->today;
+            }
         }
         return [$start, $end, false];
     }
@@ -354,7 +409,9 @@ class WorkloadService
         while ($ts <= $end && $guard++ < 800) {
             $day = date('Y-m-d', $ts);
             $sec = $this->capacityOf($calendarId, $day);
-            if ($sec > 0) $out[$day] = $sec;
+            if ($sec > 0) {
+                $out[$day] = $sec;
+            }
             $ts = strtotime('+1 day', $ts);
         }
         return $out;
@@ -365,21 +422,27 @@ class WorkloadService
         $ts = strtotime($from);
         for ($i = 0; $i < 31; $i++) {
             $day = date('Y-m-d', strtotime("+$i days", $ts));
-            if ($this->capacityOf($calendarId, $day) > 0) return $day;
+            if ($this->capacityOf($calendarId, $day) > 0) {
+                return $day;
+            }
         }
         return $from;
     }
 
     private function capacityOf(int $calendarId, string $day): int
     {
-        if (isset($this->dayCapacity[$calendarId][$day])) return $this->dayCapacity[$calendarId][$day];
+        if (isset($this->dayCapacity[$calendarId][$day])) {
+            return $this->dayCapacity[$calendarId][$day];
+        }
         $ts = strtotime($day);
         $cal = $this->calendar($calendarId);
         if ($cal) {
             $durations = $cal->getDurationsCache();
             $dow = (int) date('w', $ts);
             $sec = (int) ($durations[$dow] ?? 0);
-            if ($sec > 0 && $cal->isHoliday($day)) $sec = 0;
+            if ($sec > 0 && $cal->isHoliday($day)) {
+                $sec = 0;
+            }
             $sec = min($sec, $this->dailyCap);
         } else {
             $dow = (int) date('N', $ts);
@@ -390,7 +453,9 @@ class WorkloadService
 
     private function calendar(int $id): ?Calendar
     {
-        if ($id <= 0) return null;
+        if ($id <= 0) {
+            return null;
+        }
         if (!array_key_exists($id, $this->calendars)) {
             $cal = new Calendar();
             $this->calendars[$id] = $cal->getFromDB($id) && $cal->hasAWorkingDay() ? $cal : null;

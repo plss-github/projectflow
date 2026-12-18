@@ -33,7 +33,8 @@ class AiReportService
 
     public function __construct(
         private readonly WeeklyReportService $reports = new WeeklyReportService(),
-    ) {}
+    ) {
+    }
 
     /**
      * Executive summary of a manager's whole portfolio (Central do gestor). Receives the compact
@@ -42,7 +43,9 @@ class AiReportService
      */
     public function generatePortfolio(array $facts, bool $force = false): array
     {
-        if (!self::isEnabled()) throw new RuntimeException('A geração por IA não está configurada. Informe a chave do Gemini nas Configurações do Project Flow.');
+        if (!self::isEnabled()) {
+            throw new RuntimeException('A geração por IA não está configurada. Informe a chave do Gemini nas Configurações do Project Flow.');
+        }
         @set_time_limit(120);
         $t0 = microtime(true);
         $model = self::getModel();
@@ -92,9 +95,21 @@ TXT,
             'resumo' => $clean($ai['resumo'] ?? ''),
             'prioridades' => [], 'riscos' => [], 'boas_noticias' => [],
         ];
-        foreach (array_slice((array) ($ai['prioridades'] ?? []), 0, 5) as $p) if (is_array($p) && $clean($p['acao'] ?? '') !== '') $out['prioridades'][] = ['acao' => $clean($p['acao']), 'projeto' => $clean($p['projeto'] ?? ''), 'motivo' => $clean($p['motivo'] ?? '')];
-        foreach (array_slice((array) ($ai['riscos'] ?? []), 0, 4) as $r) if (is_array($r) && $clean($r['titulo'] ?? '') !== '') $out['riscos'][] = ['titulo' => $clean($r['titulo']), 'projeto' => $clean($r['projeto'] ?? ''), 'acao' => $clean($r['acao'] ?? ''), 'severidade' => in_array($r['severidade'] ?? '', ['alta', 'media', 'baixa'], true) ? $r['severidade'] : 'media'];
-        foreach (array_slice((array) ($ai['boas_noticias'] ?? []), 0, 3) as $b) if ($clean($b) !== '') $out['boas_noticias'][] = $clean($b);
+        foreach (array_slice((array) ($ai['prioridades'] ?? []), 0, 5) as $p) {
+            if (is_array($p) && $clean($p['acao'] ?? '') !== '') {
+                $out['prioridades'][] = ['acao' => $clean($p['acao']), 'projeto' => $clean($p['projeto'] ?? ''), 'motivo' => $clean($p['motivo'] ?? '')];
+            }
+        }
+        foreach (array_slice((array) ($ai['riscos'] ?? []), 0, 4) as $r) {
+            if (is_array($r) && $clean($r['titulo'] ?? '') !== '') {
+                $out['riscos'][] = ['titulo' => $clean($r['titulo']), 'projeto' => $clean($r['projeto'] ?? ''), 'acao' => $clean($r['acao'] ?? ''), 'severidade' => in_array($r['severidade'] ?? '', ['alta', 'media', 'baixa'], true) ? $r['severidade'] : 'media'];
+            }
+        }
+        foreach (array_slice((array) ($ai['boas_noticias'] ?? []), 0, 3) as $b) {
+            if ($clean($b) !== '') {
+                $out['boas_noticias'][] = $clean($b);
+            }
+        }
         $out['meta'] = $meta + ['ms' => (int) round((microtime(true) - $t0) * 1000)];
         return $out;
     }
@@ -109,7 +124,9 @@ TXT,
     public static function getApiKey(): string
     {
         $stored = (string) Config::get('ai_gemini_key', '');
-        if ($stored === '') return '';
+        if ($stored === '') {
+            return '';
+        }
         try {
             return (string) (new GLPIKey())->decrypt($stored);
         } catch (Throwable) {
@@ -138,7 +155,9 @@ TXT,
     public function testConnection(?string $key = null, ?string $model = null): array
     {
         $key = trim((string) ($key ?: self::getApiKey()));
-        if ($key === '') throw new RuntimeException('Informe a chave da API do Gemini.');
+        if ($key === '') {
+            throw new RuntimeException('Informe a chave da API do Gemini.');
+        }
         $model = $model ?: self::getModel();
         $list = $this->request('GET', self::API_BASE . '/models?pageSize=200', $key);
         $models = [];
@@ -159,14 +178,20 @@ TXT,
      */
     public function generate(int $projectId, string $scope, ?string $weekStart, bool $force = false): array
     {
-        if (!self::isEnabled()) throw new RuntimeException('A geração por IA não está configurada. Informe a chave do Gemini nas Configurações do Project Flow.');
+        if (!self::isEnabled()) {
+            throw new RuntimeException('A geração por IA não está configurada. Informe a chave do Gemini nas Configurações do Project Flow.');
+        }
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) throw new RuntimeException('Sem permissão para gerar o relatório deste projeto.');
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) {
+            throw new RuntimeException('Sem permissão para gerar o relatório deste projeto.');
+        }
         @set_time_limit(120);
         $t0 = microtime(true);
 
         $data = $this->reports->build($projectId, $scope === 'project' ? 'project' : 'week', $weekStart);
-        if ($data === null) throw new RuntimeException('Projeto não encontrado.');
+        if ($data === null) {
+            throw new RuntimeException('Projeto não encontrado.');
+        }
         $facts = $this->facts($data);
         $model = self::getModel();
         $cacheKey = sha1(self::PROMPT_VERSION . '|' . $model . '|' . trim((string) Config::get('ai_instructions', '')) . '|' . json_encode($facts, JSON_UNESCAPED_UNICODE));
@@ -245,7 +270,9 @@ TXT;
 
     private function schema(): array
     {
-        if ($this->profile !== null) return $this->profile['schema'];
+        if ($this->profile !== null) {
+            return $this->profile['schema'];
+        }
         $str = ['type' => 'STRING'];
         return [
             'type' => 'OBJECT',
@@ -274,7 +301,9 @@ TXT;
         try {
             [$response, $usedModel] = [$this->callModel($model, $facts, $attempts), $model];
         } catch (RuntimeException $e) {
-            if (!$this->isRetryable($e) || $fallback === '' || $fallback === $model) throw $this->friendly($e, $model);
+            if (!$this->isRetryable($e) || $fallback === '' || $fallback === $model) {
+                throw $this->friendly($e, $model);
+            }
             try {
                 [$response, $usedModel] = [$this->callModel($fallback, $facts, $attempts), $fallback];
                 $meta['used_fallback'] = true;
@@ -292,11 +321,15 @@ TXT;
         $candidate = $response['candidates'][0] ?? null;
         $text = '';
         foreach ((array) ($candidate['content']['parts'] ?? []) as $part) {
-            if (!empty($part['thought'])) continue;
+            if (!empty($part['thought'])) {
+                continue;
+            }
             $text .= (string) ($part['text'] ?? '');
         }
         $json = $this->parseJson($text);
-        if ($json === null) throw new RuntimeException('O Gemini não retornou um relatório válido (' . ($candidate['finishReason'] ?? 'sem motivo informado') . '). Tente gerar de novo.');
+        if ($json === null) {
+            throw new RuntimeException('O Gemini não retornou um relatório válido (' . ($candidate['finishReason'] ?? 'sem motivo informado') . '). Tente gerar de novo.');
+        }
         return $json;
     }
 
@@ -310,8 +343,12 @@ TXT;
         $cap = (array) ($caps[$model] ?? []);
         for ($round = 0; $round < 3; $round++) {
             $gen = ['temperature' => 0.2, 'maxOutputTokens' => 3072, 'responseMimeType' => 'application/json'];
-            if (empty($cap['no_schema'])) $gen['responseSchema'] = $this->schema();
-            if (empty($cap['no_thinking'])) $gen['thinkingConfig'] = ['thinkingBudget' => 512];
+            if (empty($cap['no_schema'])) {
+                $gen['responseSchema'] = $this->schema();
+            }
+            if (empty($cap['no_thinking'])) {
+                $gen['thinkingConfig'] = ['thinkingBudget' => 512];
+            }
             $body = [
                 'systemInstruction' => ['parts' => [['text' => $this->systemPrompt()]]],
                 'contents' => [['role' => 'user', 'parts' => [['text' => ($this->profile['label'] ?? 'Fatos do projeto (JSON)') . ":\n" . json_encode($facts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
@@ -321,11 +358,17 @@ TXT;
             try {
                 return $this->request('POST', self::API_BASE . '/models/' . rawurlencode($model) . ':generateContent', self::getApiKey(), $body, $attempts);
             } catch (RuntimeException $e) {
-                if ($e->getCode() !== 400) throw $e;
+                if ($e->getCode() !== 400) {
+                    throw $e;
+                }
                 $msg = mb_strtolower($e->getMessage());
-                if (empty($cap['no_thinking']) && str_contains($msg, 'think')) $cap['no_thinking'] = true;
-                elseif (empty($cap['no_schema']) && (str_contains($msg, 'schema') || str_contains($msg, 'mime') || str_contains($msg, 'json'))) $cap['no_schema'] = true;
-                else throw $e;
+                if (empty($cap['no_thinking']) && str_contains($msg, 'think')) {
+                    $cap['no_thinking'] = true;
+                } elseif (empty($cap['no_schema']) && (str_contains($msg, 'schema') || str_contains($msg, 'mime') || str_contains($msg, 'json'))) {
+                    $cap['no_schema'] = true;
+                } else {
+                    throw $e;
+                }
                 $caps[$model] = $cap;
                 Config::set('ai_model_caps', json_encode($caps));
             }
@@ -338,7 +381,9 @@ TXT;
         $text = trim($text);
         $text = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $text) ?? $text;
         $json = json_decode($text, true);
-        if (!is_array($json) && preg_match('/\{.*\}/s', $text, $m)) $json = json_decode($m[0], true);
+        if (!is_array($json) && preg_match('/\{.*\}/s', $text, $m)) {
+            $json = json_decode($m[0], true);
+        }
         return is_array($json) && isset($json['resumo']) ? $json : null;
     }
 
@@ -346,29 +391,43 @@ TXT;
     private function merge(array $d, array $ai): array
     {
         $s = static fn($v, int $max = 600): string => mb_substr(trim(strip_tags((string) $v)), 0, $max);
-        if ($s($ai['titulo'] ?? '') !== '') $d['headline'] = $s($ai['titulo'], 160);
-        if ($s($ai['resumo'] ?? '') !== '') $d['summary'] = $s($ai['resumo'], 1200);
+        if ($s($ai['titulo'] ?? '') !== '') {
+            $d['headline'] = $s($ai['titulo'], 160);
+        }
+        if ($s($ai['resumo'] ?? '') !== '') {
+            $d['summary'] = $s($ai['resumo'], 1200);
+        }
         $d['highlights'] = array_values(array_filter(array_map(fn($h) => $s($h, 300), array_slice((array) ($ai['destaques'] ?? []), 0, 5))));
         $risks = [];
         foreach (array_slice((array) ($ai['riscos'] ?? []), 0, 5) as $r) {
-            if (!is_array($r) || $s($r['titulo'] ?? '') === '') continue;
+            if (!is_array($r) || $s($r['titulo'] ?? '') === '') {
+                continue;
+            }
             $sev = in_array($r['severidade'] ?? '', ['alta', 'media', 'baixa'], true) ? $r['severidade'] : 'media';
             $risks[] = ['title' => $s($r['titulo'], 200), 'detail' => $s($r['impacto'] ?? '', 400), 'action' => $s($r['acao'] ?? '', 300), 'severity' => $sev];
         }
-        if ($risks) $d['risks'] = $risks;
+        if ($risks) {
+            $d['risks'] = $risks;
+        }
         $steps = [];
         foreach (array_slice((array) ($ai['proximos_passos'] ?? []), 0, 8) as $n) {
-            if (!is_array($n) || $s($n['acao'] ?? '') === '') continue;
+            if (!is_array($n) || $s($n['acao'] ?? '') === '') {
+                continue;
+            }
             $steps[] = ['action' => $s($n['acao'], 300), 'owner' => $s($n['responsavel'] ?? '', 120), 'deadline' => $this->dateOrText($s($n['prazo'] ?? '', 40)), 'late' => false];
         }
-        if ($steps) $d['next_steps'] = $steps;
+        if ($steps) {
+            $d['next_steps'] = $steps;
+        }
         $d['client_asks'] = array_values(array_filter(array_map(fn($h) => $s($h, 300), array_slice((array) ($ai['decisoes_cliente'] ?? []), 0, 5))));
         return $d;
     }
 
     private function dateOrText(string $v): ?string
     {
-        if ($v === '' || in_array(mb_strtolower($v), ['-', '—', 'n/a', 'não informado', 'sem prazo'], true)) return null;
+        if ($v === '' || in_array(mb_strtolower($v), ['-', '—', 'n/a', 'não informado', 'sem prazo'], true)) {
+            return null;
+        }
         return preg_match('/^\d{4}-\d{2}-\d{2}/', $v) ? substr($v, 0, 10) : $v;
     }
 
@@ -382,7 +441,9 @@ TXT;
     private function cacheGet(string $key): ?array
     {
         $file = $this->cacheDir() . '/' . $key . '.json';
-        if (!is_file($file) || filemtime($file) < time() - 30 * 86400) return null;
+        if (!is_file($file) || filemtime($file) < time() - 30 * 86400) {
+            return null;
+        }
         $json = json_decode((string) @file_get_contents($file), true);
         return is_array($json) && isset($json['_meta']) ? $json : null;
     }
@@ -390,12 +451,16 @@ TXT;
     private function cachePut(string $key, array $value): void
     {
         $dir = $this->cacheDir();
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) return;
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
         @file_put_contents($dir . '/' . $key . '.json', json_encode($value, JSON_UNESCAPED_UNICODE));
         $files = glob($dir . '/*.json') ?: [];
         if (count($files) > 300) {
             usort($files, static fn($a, $b) => filemtime($a) <=> filemtime($b));
-            foreach (array_slice($files, 0, count($files) - 300) as $f) @unlink($f);
+            foreach (array_slice($files, 0, count($files) - 300) as $f) {
+                @unlink($f);
+            }
         }
     }
 
@@ -423,21 +488,42 @@ TXT;
                 $attempts[] = $url;
                 return $this->requestOnce($method, $url, $key, $body, $retryAfter);
             } catch (RuntimeException $e) {
-                if (!$this->isRetryable($e) || $delays === []) throw $e;
+                if (!$this->isRetryable($e) || $delays === []) {
+                    throw $e;
+                }
                 $wait = array_shift($delays);
-                if (!empty($retryAfter)) $wait = max($wait, min(8, (int) $retryAfter));
+                if (!empty($retryAfter)) {
+                    $wait = max($wait, min(8, (int) $retryAfter));
+                }
                 sleep($wait);
             }
         }
+    }
+
+    /**
+     * API key as sent in the x-goog-api-key header: printable ASCII only, so a pasted key with
+     * spaces or line breaks can never add extra headers to the request.
+     *
+     * @psalm-taint-escape header
+     */
+    private static function headerSafeKey(string $key): string
+    {
+        $key = trim($key);
+        if (preg_match('/[^\x21-\x7E]/', $key)) {
+            throw new RuntimeException('Chave da API do Gemini inválida: use só a chave, sem espaços ou quebras de linha.');
+        }
+        return $key;
     }
 
     private function requestOnce(string $method, string $url, string $key, ?array $body, ?int &$retryAfter = null): array
     {
         $retryAfter = null;
         global $CFG_GLPI;
-        if (!function_exists('curl_init')) throw new RuntimeException('A extensão PHP curl não está disponível no servidor.');
+        if (!function_exists('curl_init')) {
+            throw new RuntimeException('A extensão PHP curl não está disponível no servidor.');
+        }
+        $headers = ['x-goog-api-key: ' . self::headerSafeKey($key), 'Accept: application/json'];
         $ch = curl_init($url);
-        $headers = ['x-goog-api-key: ' . $key, 'Accept: application/json'];
         $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 90, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_ENCODING => ''];
         if ($body !== null) {
             $opts[CURLOPT_POSTFIELDS] = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -449,12 +535,17 @@ TXT;
             $opts[CURLOPT_PROXYPORT] = (int) ($CFG_GLPI['proxy_port'] ?? 0);
             if (!empty($CFG_GLPI['proxy_user'])) {
                 $pass = '';
-                try { $pass = (string) (new GLPIKey())->decrypt((string) ($CFG_GLPI['proxy_passwd'] ?? '')); } catch (Throwable) {}
+                try {
+                    $pass = (string) (new GLPIKey())->decrypt((string) ($CFG_GLPI['proxy_passwd'] ?? ''));
+                } catch (Throwable) {
+                }
                 $opts[CURLOPT_PROXYUSERPWD] = $CFG_GLPI['proxy_user'] . ':' . $pass;
             }
         }
         $opts[CURLOPT_HEADERFUNCTION] = static function ($curl, string $line) use (&$retryAfter): int {
-            if (stripos($line, 'Retry-After:') === 0) $retryAfter = (int) trim(substr($line, 12));
+            if (stripos($line, 'Retry-After:') === 0) {
+                $retryAfter = (int) trim(substr($line, 12));
+            }
             return strlen($line);
         };
         curl_setopt_array($ch, $opts);
@@ -462,7 +553,9 @@ TXT;
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = curl_error($ch);
         curl_close($ch);
-        if ($raw === false) throw new RuntimeException('Não foi possível conectar ao Gemini: ' . $error);
+        if ($raw === false) {
+            throw new RuntimeException('Não foi possível conectar ao Gemini: ' . $error);
+        }
         $json = json_decode((string) $raw, true);
         if ($status >= 400 || !is_array($json)) {
             $msg = is_array($json) ? (string) ($json['error']['message'] ?? '') : '';

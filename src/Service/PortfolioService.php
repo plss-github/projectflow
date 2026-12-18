@@ -29,7 +29,8 @@ class PortfolioService
         private readonly ProjectService $projects = new ProjectService(),
         private readonly ReferenceService $references = new ReferenceService(),
         private readonly MetaService $meta = new MetaService(),
-    ) {}
+    ) {
+    }
 
     /**
      * @param array $get query string of the portfolio page
@@ -62,10 +63,18 @@ class PortfolioService
         $index = $this->lightIndex($ids);
         $stats = ['total' => count($ids), 'active' => 0, 'overdue' => 0, 'attention' => 0, 'favorites' => 0, 'my_tasks' => 0];
         foreach ($index as $p) {
-            if (!$p['finished']) $stats['active']++;
-            if ($p['overdue']) $stats['overdue']++;
-            if (in_array($p['health'], ['attention', 'critical'], true)) $stats['attention']++;
-            if ($p['favorite']) $stats['favorites']++;
+            if (!$p['finished']) {
+                $stats['active']++;
+            }
+            if ($p['overdue']) {
+                $stats['overdue']++;
+            }
+            if (in_array($p['health'], ['attention', 'critical'], true)) {
+                $stats['attention']++;
+            }
+            if ($p['favorite']) {
+                $stats['favorites']++;
+            }
         }
         if (!$archived && ProjectTask::canView()) {
             $stats['my_tasks'] = count(ProjectTask::getActiveProjectTaskIDsForUser([(int) Session::getLoginUserID()]));
@@ -73,7 +82,9 @@ class PortfolioService
         if ($quick !== 'all') {
             $ids = array_values(array_filter($ids, static function (int $id) use ($index, $quick): bool {
                 $p = $index[$id] ?? null;
-                if (!$p) return false;
+                if (!$p) {
+                    return false;
+                }
                 return match ($quick) {
                     'active' => !$p['finished'],
                     'overdue' => $p['overdue'],
@@ -88,12 +99,16 @@ class PortfolioService
         $total = count($ids);
         $limit = max(1, (int) ($_SESSION['glpilist_limit'] ?? 15));
         $start = max(0, (int) ($get['start'] ?? 0));
-        if ($start >= $total) $start = $total > 0 ? (int) (floor(($total - 1) / $limit) * $limit) : 0;
+        if ($start >= $total) {
+            $start = $total > 0 ? (int) (floor(($total - 1) / $limit) * $limit) : 0;
+        }
         $pageIds = array_slice($ids, $start, $limit);
         $projects = $this->projects->getProjectsByIds($pageIds);
         $archivedInfo = [];
         if ($archived) {
-            foreach ($pageIds as $id) $archivedInfo[$id] = ArchiveService::info($id);
+            foreach ($pageIds as $id) {
+                $archivedInfo[$id] = ArchiveService::info($id);
+            }
         }
         foreach ($projects as &$p) {
             $p['is_archived'] = $archived;
@@ -176,8 +191,11 @@ class PortfolioService
         $n = 0;
         $walk = function (array $criteria) use (&$walk, &$n): void {
             foreach ($criteria as $c) {
-                if (isset($c['criteria']) && is_array($c['criteria'])) $walk($c['criteria']);
-                elseif (trim((string) ($c['value'] ?? '')) !== '') $n++;
+                if (isset($c['criteria']) && is_array($c['criteria'])) {
+                    $walk($c['criteria']);
+                } elseif (trim((string) ($c['value'] ?? '')) !== '') {
+                    $n++;
+                }
             }
         };
         $walk($params['criteria'] ?? []);
@@ -187,7 +205,9 @@ class PortfolioService
     private function hasCriteria(array $params): bool
     {
         foreach ($params['criteria'] ?? [] as $c) {
-            if (isset($c['criteria']) || trim((string) ($c['value'] ?? '')) !== '') return true;
+            if (isset($c['criteria']) || trim((string) ($c['value'] ?? '')) !== '') {
+                return true;
+            }
         }
         return !empty($params['metacriteria']);
     }
@@ -200,7 +220,9 @@ class PortfolioService
     private function lightIndex(array $ids): array
     {
         global $DB;
-        if (!$ids) return [];
+        if (!$ids) {
+            return [];
+        }
         $states = $this->references->getStateMap();
         $defaultState = \GlpiPlugin\Projectflow\Config::int('default_project_state_id', 0);
         $finishedStates = array_keys(array_filter($states, static fn($s) => !empty($s['is_finished'])));
@@ -216,30 +238,36 @@ class PortfolioService
                 . ($finishedStates ? ' AND ' . $DB->quoteName('projectstates_id') . ' NOT IN (' . implode(',', array_map('intval', $finishedStates)) . ')' : '')
                 . ' THEN 1 ELSE 0 END) AS ' . $DB->quoteName('overdue')
             );
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'SELECT' => ['projects_id', $overdueExpr],
                 'FROM' => ProjectTask::getTable(),
                 'WHERE' => ['projects_id' => $chunk, 'is_deleted' => 0, 'is_template' => 0],
                 'GROUPBY' => ['projects_id'],
-            ]) as $r) {
+                ]) as $r
+            ) {
                 $taskStats[(int) $r['projects_id']]['overdue'] = (int) $r['overdue'];
             }
             if ($DB->tableExists('glpi_plugin_projectflow_taskmeta')) {
-                foreach ($DB->request([
+                foreach (
+                    $DB->request([
                     'SELECT' => ['glpi_projecttasks.projects_id', new QueryExpression('COUNT(*) AS ' . $DB->quoteName('cnt'))],
                     'FROM' => 'glpi_plugin_projectflow_taskmeta',
                     'INNER JOIN' => ['glpi_projecttasks' => ['ON' => ['glpi_plugin_projectflow_taskmeta' => 'projecttasks_id', 'glpi_projecttasks' => 'id']]],
                     'WHERE' => ['glpi_projecttasks.projects_id' => $chunk, 'glpi_projecttasks.is_deleted' => 0, 'glpi_plugin_projectflow_taskmeta.attention' => 1],
                     'GROUPBY' => ['glpi_projecttasks.projects_id'],
-                ]) as $r) {
+                    ]) as $r
+                ) {
                     $taskStats[(int) $r['projects_id']]['attention'] = (int) $r['cnt'];
                 }
             }
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'SELECT' => ['id', 'projectstates_id', 'percent_done', 'plan_end_date'],
                 'FROM' => Project::getTable(),
                 'WHERE' => ['id' => $chunk],
-            ]) as $r) {
+                ]) as $r
+            ) {
                 $id = (int) $r['id'];
                 $stateId = (int) $r['projectstates_id'] ?: $defaultState;
                 $h = ProjectService::healthOf($states[$stateId] ?? [], max(0, min(100, (int) $r['percent_done'])), $r['plan_end_date'] ?: null, $metas[$id] ?? [], $taskStats[$id] ?? []);
@@ -252,7 +280,9 @@ class PortfolioService
     private function query(array $params, string $quick, array $extra = []): string
     {
         $q = array_intersect_key($params, array_flip(['criteria', 'metacriteria', 'sort', 'order']));
-        if ($quick !== 'all') $q['quick'] = $quick;
+        if ($quick !== 'all') {
+            $q['quick'] = $quick;
+        }
         return http_build_query($q + $extra);
     }
 
@@ -274,14 +304,18 @@ class PortfolioService
         $saved = $_SESSION['glpisearch'][Project::class] ?? null;
         $_SESSION['glpisearch'][Project::class] = ['criteria' => $params['criteria'] ?? [], 'metacriteria' => $params['metacriteria'] ?? []];
         try {
-        Search::showGenericSearch(Project::class, $params + [
+            Search::showGenericSearch(Project::class, $params + [
             'target' => $target,
             'showbookmark' => false,
             'showmassiveactions' => false,
             'addhidden' => $quick !== 'all' ? ['quick' => $quick] : [],
-        ]);
+            ]);
         } finally {
-            if ($saved === null) unset($_SESSION['glpisearch'][Project::class]); else $_SESSION['glpisearch'][Project::class] = $saved;
+            if ($saved === null) {
+                unset($_SESSION['glpisearch'][Project::class]);
+            } else {
+                $_SESSION['glpisearch'][Project::class] = $saved;
+            }
         }
         return (string) ob_get_clean();
     }
@@ -289,7 +323,9 @@ class PortfolioService
     /** Native GLPI pager ("N linhas / página", "Exibindo X a Y de Z linhas", page links). */
     private function pager(int $start, int $total, string $target, array $params, string $quick): string
     {
-        if ($total <= 0) return '';
+        if ($total <= 0) {
+            return '';
+        }
         $qs = $this->query($params, $quick);
         return \Glpi\Application\View\TemplateRenderer::getInstance()->render('components/pager.html.twig', [
             'href' => $target . ($qs !== '' ? (str_contains($target, '?') ? '&' : '?') . $qs : ''),

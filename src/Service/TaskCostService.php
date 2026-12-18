@@ -25,13 +25,16 @@ class TaskCostService
     public function __construct(
         private readonly MetaService $meta = new MetaService(),
         private readonly ProjectService $projects = new ProjectService(),
-    ) {}
+    ) {
+    }
 
     /** Creates the table when the plugin was updated without running the install step again. */
     public static function ensureTable(): void
     {
         global $DB;
-        if ($DB->tableExists(self::TABLE)) return;
+        if ($DB->tableExists(self::TABLE)) {
+            return;
+        }
         $DB->doQuery("CREATE TABLE IF NOT EXISTS `" . self::TABLE . "` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
             `projects_id` INT UNSIGNED NOT NULL,
@@ -59,10 +62,14 @@ class TaskCostService
     public function context(int $taskId): ?array
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canViewItem()) return null;
+        if (!$task->getFromDB($taskId) || !$task->canViewItem()) {
+            return null;
+        }
         $projectId = (int) $task->fields['projects_id'];
         $project = new Project();
-        if (!$project->getFromDB($projectId)) return null;
+        if (!$project->getFromDB($projectId)) {
+            return null;
+        }
         $mode = (string) ($this->meta->getForProject($projectId)['cost_mode'] ?? 'hours');
         $enabled = MetaService::costModeHasMoney($mode) && empty($project->fields['is_template']);
         return [
@@ -82,7 +89,9 @@ class TaskCostService
     public function forTask(int $taskId): array
     {
         $ctx = $this->context($taskId);
-        if (!$ctx || !$ctx['enabled']) return [];
+        if (!$ctx || !$ctx['enabled']) {
+            return [];
+        }
         self::ensureTable();
         return $this->rows(['projecttasks_id' => $taskId], $ctx['can_approve']);
     }
@@ -93,16 +102,25 @@ class TaskCostService
         $project = new Project();
         $empty = ['items' => [], 'pending' => 0, 'pending_total' => 0.0, 'approved_total' => 0.0, 'rejected' => 0,
             'pending_total_formatted' => ProjectService::brl(0), 'approved_total_formatted' => ProjectService::brl(0)];
-        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$this->canApprove($project)) return $empty;
-        if (!MetaService::costModeHasMoney((string) ($this->meta->getForProject($projectId)['cost_mode'] ?? 'hours'))) return $empty;
+        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$this->canApprove($project)) {
+            return $empty;
+        }
+        if (!MetaService::costModeHasMoney((string) ($this->meta->getForProject($projectId)['cost_mode'] ?? 'hours'))) {
+            return $empty;
+        }
         self::ensureTable();
         $items = $this->rows(['projects_id' => $projectId], true, true);
         $out = $empty;
         $out['items'] = $items;
         foreach ($items as $it) {
-            if ($it['status'] === 'pending') { $out['pending']++; $out['pending_total'] += $it['cost']; }
-            elseif ($it['status'] === 'approved') $out['approved_total'] += $it['cost'];
-            elseif ($it['status'] === 'rejected') $out['rejected']++;
+            if ($it['status'] === 'pending') {
+                $out['pending']++;
+                $out['pending_total'] += $it['cost'];
+            } elseif ($it['status'] === 'approved') {
+                $out['approved_total'] += $it['cost'];
+            } elseif ($it['status'] === 'rejected') {
+                $out['rejected']++;
+            }
         }
         $out['pending_total_formatted'] = ProjectService::brl($out['pending_total']);
         $out['approved_total_formatted'] = ProjectService::brl($out['approved_total']);
@@ -112,18 +130,26 @@ class TaskCostService
     public function pendingCount(int $projectId): int
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return 0;
+        if (!$DB->tableExists(self::TABLE)) {
+            return 0;
+        }
         return (int) countElementsInTable(self::TABLE, ['projects_id' => $projectId, 'status' => 'pending']);
     }
 
     public function add(int $taskId, array $input): array
     {
         $ctx = $this->context($taskId);
-        if (!$ctx || !$ctx['can_add']) return ['ok' => false, 'message' => 'Este projeto não tem controle financeiro ou você não pode lançar custos nesta tarefa.'];
+        if (!$ctx || !$ctx['can_add']) {
+            return ['ok' => false, 'message' => 'Este projeto não tem controle financeiro ou você não pode lançar custos nesta tarefa.'];
+        }
         $name = mb_substr(trim(strip_tags((string) ($input['name'] ?? ''))), 0, 255);
-        if ($name === '') return ['ok' => false, 'message' => 'Informe a descrição do custo.'];
+        if ($name === '') {
+            return ['ok' => false, 'message' => 'Informe a descrição do custo.'];
+        }
         $value = self::money($input['cost'] ?? 0);
-        if ($value <= 0) return ['ok' => false, 'message' => 'Informe um valor maior que zero.'];
+        if ($value <= 0) {
+            return ['ok' => false, 'message' => 'Informe um valor maior que zero.'];
+        }
         $date = self::dateOnly($input['cost_date'] ?? null) ?? date('Y-m-d');
 
         global $DB;
@@ -142,7 +168,9 @@ class TaskCostService
             'date_mod' => $now,
         ]);
         $id = (int) $DB->insertId();
-        if ($id <= 0) return ['ok' => false, 'message' => 'Não foi possível lançar o custo.'];
+        if ($id <= 0) {
+            return ['ok' => false, 'message' => 'Não foi possível lançar o custo.'];
+        }
 
         // Whoever approves does not need to approve their own cost.
         if ($ctx['can_approve']) {
@@ -158,12 +186,16 @@ class TaskCostService
         global $DB;
         self::ensureTable();
         $row = $this->find($costId);
-        if (!$row) return ['ok' => false, 'message' => 'Custo não encontrado.'];
+        if (!$row) {
+            return ['ok' => false, 'message' => 'Custo não encontrado.'];
+        }
         $project = new Project();
         if (!$project->getFromDB((int) $row['projects_id']) || !$this->canApprove($project)) {
             return ['ok' => false, 'message' => 'Só a gestão do projeto aprova custos.'];
         }
-        if ($row['status'] !== 'pending') return ['ok' => false, 'message' => 'Este custo já foi decidido.'];
+        if ($row['status'] !== 'pending') {
+            return ['ok' => false, 'message' => 'Este custo já foi decidido.'];
+        }
         $comment = mb_substr(trim(strip_tags($comment)), 0, 4000);
         $now = (string) ($_SESSION['glpi_currenttime'] ?? date('Y-m-d H:i:s'));
         $uid = (int) Session::getLoginUserID();
@@ -176,10 +208,20 @@ class TaskCostService
 
         $task = new ProjectTask();
         $taskName = $task->getFromDB((int) $row['projecttasks_id']) ? (string) $task->fields['name'] : ('Tarefa #' . $row['projecttasks_id']);
-        $note = sprintf("Custo da tarefa #%d (%s), lançado por %s e aprovado por %s em %s.",
-            (int) $row['projecttasks_id'], $taskName, getUserName((int) $row['users_id']), getUserName($uid), date('d/m/Y H:i', strtotime($now)));
-        if ($row['comment']) $note .= "\n" . $row['comment'];
-        if ($comment) $note .= "\nAprovação: " . $comment;
+        $note = sprintf(
+            "Custo da tarefa #%d (%s), lançado por %s e aprovado por %s em %s.",
+            (int) $row['projecttasks_id'],
+            $taskName,
+            getUserName((int) $row['users_id']),
+            getUserName($uid),
+            date('d/m/Y H:i', strtotime($now))
+        );
+        if ($row['comment']) {
+            $note .= "\n" . $row['comment'];
+        }
+        if ($comment) {
+            $note .= "\nAprovação: " . $comment;
+        }
         $cost = new ProjectCost();
         $nativeId = (int) $cost->add([
             'projects_id' => (int) $row['projects_id'],
@@ -191,7 +233,9 @@ class TaskCostService
             'entities_id' => (int) $project->fields['entities_id'],
             'is_recursive' => (int) ($project->fields['is_recursive'] ?? 0),
         ]);
-        if ($nativeId <= 0) return ['ok' => false, 'message' => 'Não foi possível registrar o custo no projeto (verifique o direito de editar o projeto).'];
+        if ($nativeId <= 0) {
+            return ['ok' => false, 'message' => 'Não foi possível registrar o custo no projeto (verifique o direito de editar o projeto).'];
+        }
         $DB->update(self::TABLE, ['status' => 'approved', 'approver_id' => $uid, 'decision_date' => $now,
             'decision_comment' => $comment, 'projectcosts_id' => $nativeId, 'date_mod' => $now], ['id' => $costId]);
         return ['ok' => true, 'message' => 'Custo aprovado: já conta no financeiro do projeto.'];
@@ -203,16 +247,24 @@ class TaskCostService
         global $DB;
         self::ensureTable();
         $row = $this->find($costId);
-        if (!$row) return ['ok' => false, 'message' => 'Custo não encontrado.'];
+        if (!$row) {
+            return ['ok' => false, 'message' => 'Custo não encontrado.'];
+        }
         $project = new Project();
-        if (!$project->getFromDB((int) $row['projects_id'])) return ['ok' => false, 'message' => 'Projeto não encontrado.'];
+        if (!$project->getFromDB((int) $row['projects_id'])) {
+            return ['ok' => false, 'message' => 'Projeto não encontrado.'];
+        }
         $approver = $this->canApprove($project);
         $own = (int) $row['users_id'] === (int) Session::getLoginUserID() && $row['status'] === 'pending';
-        if (!$approver && !$own) return ['ok' => false, 'message' => 'Você só pode remover os seus custos ainda não aprovados.'];
+        if (!$approver && !$own) {
+            return ['ok' => false, 'message' => 'Você só pode remover os seus custos ainda não aprovados.'];
+        }
         $DB->delete(self::TABLE, ['id' => $costId]);
         if ((int) $row['projectcosts_id'] > 0) {
             $cost = new ProjectCost();
-            if ($cost->getFromDB((int) $row['projectcosts_id'])) $cost->delete(['id' => (int) $row['projectcosts_id']], true);
+            if ($cost->getFromDB((int) $row['projectcosts_id'])) {
+                $cost->delete(['id' => (int) $row['projectcosts_id']], true);
+            }
         }
         return ['ok' => true, 'message' => $row['status'] === 'approved' ? 'Custo removido da tarefa e do financeiro do projeto.' : 'Custo removido.'];
     }
@@ -221,9 +273,14 @@ class TaskCostService
     public static function onProjectCostPurge(int $projectCostId): void
     {
         global $DB;
-        if ($projectCostId <= 0 || !$DB->tableExists(self::TABLE)) return;
-        $DB->update(self::TABLE, ['status' => 'removed', 'projectcosts_id' => 0, 'date_mod' => date('Y-m-d H:i:s')],
-            ['projectcosts_id' => $projectCostId]);
+        if ($projectCostId <= 0 || !$DB->tableExists(self::TABLE)) {
+            return;
+        }
+        $DB->update(
+            self::TABLE,
+            ['status' => 'removed', 'projectcosts_id' => 0, 'date_mod' => date('Y-m-d H:i:s')],
+            ['projectcosts_id' => $projectCostId]
+        );
     }
 
     /** ids of native ProjectCost rows that came from task costs => task info (for the Financeiro list). */
@@ -231,10 +288,14 @@ class TaskCostService
     {
         global $DB;
         $projectCostIds = array_values(array_filter(array_map('intval', $projectCostIds)));
-        if (!$projectCostIds || !$DB->tableExists(self::TABLE)) return [];
+        if (!$projectCostIds || !$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $out = [];
-        foreach ($DB->request(['SELECT' => ['projectcosts_id', 'projecttasks_id', 'users_id'], 'FROM' => self::TABLE,
-            'WHERE' => ['projectcosts_id' => $projectCostIds]]) as $r) {
+        foreach (
+            $DB->request(['SELECT' => ['projectcosts_id', 'projecttasks_id', 'users_id'], 'FROM' => self::TABLE,
+            'WHERE' => ['projectcosts_id' => $projectCostIds]]) as $r
+        ) {
             $out[(int) $r['projectcosts_id']] = ['task_id' => (int) $r['projecttasks_id'], 'user_name' => (string) getUserName((int) $r['users_id'])];
         }
         return $out;
@@ -291,7 +352,9 @@ class TaskCostService
     private static function money(mixed $value): float
     {
         $raw = trim((string) $value);
-        if ($raw === '') return 0.0;
+        if ($raw === '') {
+            return 0.0;
+        }
         $raw = preg_replace('/[^0-9,.-]/', '', $raw) ?? '0';
         if (str_contains($raw, ',') && str_contains($raw, '.')) {
             $raw = str_replace(['.', ','], ['', '.'], $raw);
@@ -304,7 +367,9 @@ class TaskCostService
     private static function dateOnly(mixed $v): ?string
     {
         $v = trim((string) $v);
-        if ($v === '') return null;
+        if ($v === '') {
+            return null;
+        }
         $ts = strtotime($v);
         return $ts ? date('Y-m-d', $ts) : null;
     }

@@ -200,11 +200,13 @@ function plugin_projectflow_install(): bool
 
     $states = [];
     if ($DB->tableExists('glpi_projectstates')) {
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['id', 'is_finished'],
             'FROM' => 'glpi_projectstates',
             'ORDERBY' => ['is_finished ASC', 'id ASC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $states[] = ['id' => (int) $row['id'], 'finished' => (bool) $row['is_finished']];
         }
     }
@@ -336,7 +338,8 @@ function plugin_projectflow_uninstall(): bool
         \GlpiPlugin\Projectflow\RuleEngine::purgeRules();
     } catch (\Throwable) {
     }
-    foreach ([
+    foreach (
+        [
         'glpi_plugin_projectflow_taskcosts',
         'glpi_plugin_projectflow_archives',
         'glpi_plugin_projectflow_progressrules',
@@ -352,7 +355,8 @@ function plugin_projectflow_uninstall(): bool
         'glpi_plugin_projectflow_taskmeta',
         'glpi_plugin_projectflow_projectmeta',
         'glpi_plugin_projectflow_configs',
-    ] as $table) {
+        ] as $table
+    ) {
         if ($DB->tableExists($table)) {
             $DB->doQuery("DROP TABLE `$table`");
         }
@@ -547,10 +551,14 @@ function plugin_projectflow_complete_task_dates(ProjectTask $item): void
     }
     if ($start === null) {
         $ts = strtotime($end);
-        if ($ts) $input['plan_start_date'] = date('Y-m-d H:i:s', $ts - $duration);
+        if ($ts) {
+            $input['plan_start_date'] = date('Y-m-d H:i:s', $ts - $duration);
+        }
     } else {
         $ts = strtotime($start);
-        if ($ts) $input['plan_end_date'] = date('Y-m-d H:i:s', $ts + $duration);
+        if ($ts) {
+            $input['plan_end_date'] = date('Y-m-d H:i:s', $ts + $duration);
+        }
     }
 }
 

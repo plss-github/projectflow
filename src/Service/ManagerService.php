@@ -29,7 +29,8 @@ class ManagerService
     public function __construct(
         private readonly ProjectService $projects = new ProjectService(),
         private readonly ReferenceService $references = new ReferenceService(),
-    ) {}
+    ) {
+    }
 
     public static function canViewOthers(): bool
     {
@@ -49,7 +50,9 @@ class ManagerService
             $groups[] = (int) $r['groups_id'];
         }
         $or = [['users_id' => $managerId]];
-        if ($groups) $or[] = ['groups_id' => $groups];
+        if ($groups) {
+            $or[] = ['groups_id' => $groups];
+        }
         $candidate = [];
         foreach ($DB->request(['SELECT' => ['id'], 'FROM' => Project::getTable(), 'WHERE' => ['is_deleted' => 0, 'is_template' => 0, 'OR' => $or]]) as $r) {
             $candidate[] = (int) $r['id'];
@@ -66,24 +69,28 @@ class ManagerService
         $hours = [];
         $lastLog = [];
         if ($ids && $DB->tableExists('glpi_plugin_projectflow_worklogs')) {
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'SELECT' => ['projects_id', new QueryExpression('SUM(' . $DB->quoteName('minutes') . ') AS ' . $DB->quoteName('m')), new QueryExpression('MAX(' . $DB->quoteName('work_date') . ') AS ' . $DB->quoteName('last'))],
                 'FROM' => 'glpi_plugin_projectflow_worklogs',
                 'WHERE' => ['projects_id' => $ids],
                 'GROUPBY' => ['projects_id'],
-            ]) as $r) {
+                ]) as $r
+            ) {
                 $hours[(int) $r['projects_id']] = (int) $r['m'];
                 $lastLog[(int) $r['projects_id']] = (string) $r['last'];
             }
         }
         $costs = [];
         if ($ids) {
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'SELECT' => ['projects_id', new QueryExpression('SUM(' . $DB->quoteName('cost') . ') AS ' . $DB->quoteName('c'))],
                 'FROM' => ProjectCost::getTable(),
                 'WHERE' => ['projects_id' => $ids],
                 'GROUPBY' => ['projects_id'],
-            ]) as $r) {
+                ]) as $r
+            ) {
                 $costs[(int) $r['projects_id']] = (float) $r['c'];
             }
         }
@@ -92,16 +99,20 @@ class ManagerService
         $tasks = [];
         $lastTaskMod = [];
         if ($ids) {
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'SELECT' => ['id', 'name', 'projects_id', 'projectstates_id', 'percent_done', 'plan_start_date', 'plan_end_date', 'date_mod', 'is_milestone'],
                 'FROM' => ProjectTask::getTable(),
                 'WHERE' => ['projects_id' => $ids, 'is_deleted' => 0, 'is_template' => 0],
-            ]) as $r) {
+                ]) as $r
+            ) {
                 $pid = (int) $r['projects_id'];
                 $lastTaskMod[$pid] = max($lastTaskMod[$pid] ?? '', (string) $r['date_mod']);
                 $stateId = (int) $r['projectstates_id'];
                 $done = (int) $r['percent_done'] >= 100 || in_array($stateId, $finishedStates, true);
-                if ($done) continue;
+                if ($done) {
+                    continue;
+                }
                 $tasks[(int) $r['id']] = $r + ['_state' => $states[$stateId] ?? null];
             }
         }
@@ -122,13 +133,17 @@ class ManagerService
             $start = $p['plan_start_ts'] ?: ($p['date_creation'] ? strtotime((string) $p['date_creation']) : null);
             $end = $p['plan_end_ts'];
             $elapsed = null;
-            if ($start && $end && $end > $start) $elapsed = (int) max(0, min(100, round(($now - $start) * 100 / ($end - $start))));
+            if ($start && $end && $end > $start) {
+                $elapsed = (int) max(0, min(100, round(($now - $start) * 100 / ($end - $start))));
+            }
             $progress = (int) $p['percent_done'];
             $forecast = null;
             $delta = null;
             if (!$p['is_finished'] && !$p['is_paused'] && $start && $now > $start && ($progress >= 10 || ($elapsed ?? 0) >= 25) && $progress > 0) {
                 $forecast = (int) ($start + ($now - $start) * 100 / $progress);
-                if ($end) $delta = (int) round(($forecast - $end) / self::DAY);
+                if ($end) {
+                    $delta = (int) round(($forecast - $end) / self::DAY);
+                }
             } elseif (!$p['is_finished'] && !$p['is_paused'] && $end && $end < $now) {
                 $delta = (int) round(($now - $end) / self::DAY);
             }
@@ -139,9 +154,13 @@ class ManagerService
             $pace = ($elapsed !== null && !$p['is_finished']) ? $progress - $elapsed : null;
             $nextDelivery = null;
             foreach ($tasks as $t) {
-                if ((int) $t['projects_id'] !== $id || empty($t['plan_end_date'])) continue;
+                if ((int) $t['projects_id'] !== $id || empty($t['plan_end_date'])) {
+                    continue;
+                }
                 $ts = strtotime((string) $t['plan_end_date']);
-                if ($ts >= $today && ($nextDelivery === null || $ts < $nextDelivery['ts'])) $nextDelivery = ['ts' => $ts, 'name' => (string) $t['name'], 'id' => (int) $t['id']];
+                if ($ts >= $today && ($nextDelivery === null || $ts < $nextDelivery['ts'])) {
+                    $nextDelivery = ['ts' => $ts, 'name' => (string) $t['name'], 'id' => (int) $t['id']];
+                }
             }
             $rows[] = [
                 'id' => $id,
@@ -183,7 +202,9 @@ class ManagerService
 
         // ---- decisions inbox ----
         $projectName = [];
-        foreach ($rows as $r) $projectName[$r['id']] = $r['name'];
+        foreach ($rows as $r) {
+            $projectName[$r['id']] = $r['name'];
+        }
         $overdue = [];
         $unassigned = [];
         $agenda = [];
@@ -201,8 +222,12 @@ class ManagerService
                 'state' => (string) ($t['_state']['name'] ?? ''),
                 'percent' => (int) $t['percent_done'],
             ];
-            if ($endTs && $endTs < $now) $overdue[] = $item + ['late_days' => (int) floor(($today - strtotime('today', $endTs)) / self::DAY)];
-            if (empty($team[$tid])) $unassigned[] = $item;
+            if ($endTs && $endTs < $now) {
+                $overdue[] = $item + ['late_days' => (int) floor(($today - strtotime('today', $endTs)) / self::DAY)];
+            }
+            if (empty($team[$tid])) {
+                $unassigned[] = $item;
+            }
             if ($endTs && $endTs >= $today && $endTs < $today + 14 * self::DAY) {
                 $agenda[date('Y-m-d', $endTs)][] = ['kind' => !empty($t['is_milestone']) ? 'milestone' : 'delivery', 'title' => (string) $t['name'], 'project' => $projectName[$pid] ?? '', 'url' => $item['url'], 'time' => date('H:i', $endTs)];
             }
@@ -215,11 +240,13 @@ class ManagerService
             }
         }
         if ($ids && $DB->tableExists('glpi_plugin_projectflow_meetings')) {
-            foreach ($DB->request([
+            foreach (
+                $DB->request([
                 'FROM' => 'glpi_plugin_projectflow_meetings',
                 'WHERE' => ['projects_id' => $ids, ['start_at' => ['>=', date('Y-m-d 00:00:00', $today)]], ['start_at' => ['<', date('Y-m-d 00:00:00', $today + 14 * self::DAY)]]],
                 'ORDER' => ['start_at ASC'],
-            ]) as $m) {
+                ]) as $m
+            ) {
                 $ts = strtotime((string) $m['start_at']);
                 $agenda[date('Y-m-d', $ts)][] = ['kind' => 'meeting', 'title' => (string) $m['title'], 'project' => $projectName[(int) $m['projects_id']] ?? '', 'url' => PLUGIN_PROJECTFLOW_WEBDIR . '/front/project.php?id=' . (int) $m['projects_id'] . '#meetings', 'time' => date('H:i', $ts)];
             }
@@ -245,7 +272,9 @@ class ManagerService
                     $pr = new Project();
                     $canApprove[$pid] = $pr->getFromDB($pid) && $this->projects->canViewMoney($pr);
                 }
-                if (!$canApprove[$pid]) continue;
+                if (!$canApprove[$pid]) {
+                    continue;
+                }
                 $tid = (int) $c['projecttasks_id'];
                 $taskNames[$tid] ??= (string) ($DB->request(['SELECT' => ['name'], 'FROM' => ProjectTask::getTable(), 'WHERE' => ['id' => $tid]])->current()['name'] ?? ('Tarefa #' . $tid));
                 $pendingCosts[] = [
@@ -274,9 +303,13 @@ class ManagerService
             $wl = (new WorkloadService())->build(['weeks' => 2]);
             $set = array_flip($ids);
             foreach ($wl['rows'] ?? [] as $row) {
-                if ($row['type'] !== 'user') continue;
+                if ($row['type'] !== 'user') {
+                    continue;
+                }
                 $mine = array_filter($row['tasks'], static fn($t) => isset($set[$t['project_id']]));
-                if (!$mine) continue;
+                if (!$mine) {
+                    continue;
+                }
                 $teamLoad[] = [
                     'name' => $row['name'], 'initials' => $row['initials'],
                     'weeks' => array_map(static fn($c, $cap) => ['total' => $c['total'], 'cap' => $cap, 'pct' => $c['pct']], $row['load'], $row['capacity']),
@@ -289,11 +322,17 @@ class ManagerService
         // ---- summary ----
         $active = array_values(array_filter($rows, static fn($r) => !$r['is_finished']));
         $healthCount = ['good' => 0, 'attention' => 0, 'critical' => 0];
-        foreach ($active as $r) $healthCount[$r['health']] = ($healthCount[$r['health']] ?? 0) + 1;
+        foreach ($active as $r) {
+            $healthCount[$r['health']] = ($healthCount[$r['health']] ?? 0) + 1;
+        }
         $score = $active ? (int) round(($healthCount['good'] * 100 + $healthCount['attention'] * 50) / count($active)) : 100;
         $weekEnd = $today + 7 * self::DAY;
         $deliveriesWeek = 0;
-        foreach ($tasks as $t) if ($t['plan_end_date'] && strtotime((string) $t['plan_end_date']) >= $today && strtotime((string) $t['plan_end_date']) < $weekEnd) $deliveriesWeek++;
+        foreach ($tasks as $t) {
+            if ($t['plan_end_date'] && strtotime((string) $t['plan_end_date']) >= $today && strtotime((string) $t['plan_end_date']) < $weekEnd) {
+                $deliveriesWeek++;
+            }
+        }
         $usedTotal = array_sum(array_column($active, 'hours_used'));
         $budgetTotal = array_sum(array_column($active, 'hours_budget'));
 
@@ -340,9 +379,13 @@ class ManagerService
         $u = new User();
         if ($u->getFromDB($userId)) {
             $first = trim((string) ($u->fields['firstname'] ?? ''));
-            if ($first !== '') return $first;
+            if ($first !== '') {
+                return $first;
+            }
             $real = trim((string) ($u->fields['realname'] ?? ''));
-            if ($real !== '') return $real;
+            if ($real !== '') {
+                return $real;
+            }
             return (string) $u->fields['name'];
         }
         return $fallback;
@@ -352,12 +395,20 @@ class ManagerService
     private function headline(array $rows, array $health, int $overdue, int $costs, int $week): string
     {
         $active = count(array_filter($rows, static fn($r) => !$r['is_finished']));
-        if ($active === 0) return 'Nenhum projeto ativo sob sua responsabilidade.';
+        if ($active === 0) {
+            return 'Nenhum projeto ativo sob sua responsabilidade.';
+        }
         $parts = [];
         $parts[] = $health['critical'] ? sprintf('%d de %d projetos em estado crítico', $health['critical'], $active) : sprintf('%d projetos ativos, nenhum em estado crítico', $active);
-        if ($overdue) $parts[] = sprintf('%d tarefa(s) atrasada(s)', $overdue);
-        if ($costs) $parts[] = sprintf('%d custo(s) esperando sua aprovação', $costs);
-        if ($week) $parts[] = sprintf('%d entrega(s) nesta semana', $week);
+        if ($overdue) {
+            $parts[] = sprintf('%d tarefa(s) atrasada(s)', $overdue);
+        }
+        if ($costs) {
+            $parts[] = sprintf('%d custo(s) esperando sua aprovação', $costs);
+        }
+        if ($week) {
+            $parts[] = sprintf('%d entrega(s) nesta semana', $week);
+        }
         return implode(' · ', $parts) . '.';
     }
 

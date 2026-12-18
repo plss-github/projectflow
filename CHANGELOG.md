@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.5.6 - 2026-12-18
+
+### Segurança e qualidade de código (análise automática do CI)
+
+- As respostas dos endpoints AJAX escapam `<`, `>`, `&` e aspas no JSON (como `\u003C`), para nunca serem interpretadas como HTML. Nada muda para quem usa as telas.
+- A chave da API do Gemini com espaços ou quebras de linha é recusada com uma mensagem clara, em vez de ir para o cabeçalho da requisição.
+- Ativos da tarefa: o tipo de ativo é resolvido pela lista de tipos permitidos, nunca pelo valor recebido na requisição.
+- As telas de teste de regras (`front/rule.test.php` e `front/rulesengine.test.php`) checam o acesso no próprio arquivo, além da checagem da tela nativa.
+- Removida a checagem manual de CSRF dos endpoints AJAX: o GLPI 11 já valida o token de todo POST antes do script do plugin.
+- Código PHP no padrão PSR-12 (o mesmo do GLPI 11), sem mudança de comportamento.
+- CI: o Psalm passa a rodar com o autoloader do Composer gerado (`composer dump-autoload`); sem ele a análise falhava antes de começar.
+
 ## 3.5.5 - 2026-11-18
 
 ### Datas no padrão do GLPI 11 (timestamps)

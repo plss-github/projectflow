@@ -46,12 +46,14 @@ trait RuleSupport
     {
         global $DB;
         $list = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['id', 'name', 'template_name'],
             'FROM' => Project::getTable(),
             'WHERE' => ['is_template' => 1, 'is_deleted' => 0],
             'ORDER' => ['template_name ASC', 'name ASC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $label = trim((string) ($row['template_name'] ?: $row['name']));
             $list[(int) $row['id']] = $label !== '' ? $label : ('Template #' . (int) $row['id']);
         }

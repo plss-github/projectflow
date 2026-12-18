@@ -1,5 +1,7 @@
 <?php
+
 use GlpiPlugin\Projectflow\Application\DashboardController;
+
 Session::checkLoginUser();
 if (!Project::canView()) {
     Html::displayRightError();

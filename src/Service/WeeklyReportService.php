@@ -23,13 +23,16 @@ class WeeklyReportService
         private readonly WorklogService $worklogs = new WorklogService(),
         private readonly MeetingService $meetings = new MeetingService(),
         private readonly ProjectService $projects = new ProjectService(),
-    ) {}
+    ) {
+    }
 
     /** Backwards compatible entry point: structured report + its plain-text version. */
     public function generate(int $projectId, mixed $weekStart = null, string $scope = 'week'): ?array
     {
         $data = $this->build($projectId, $scope, $weekStart);
-        if ($data === null) return null;
+        if ($data === null) {
+            return null;
+        }
         $data['text'] = $this->renderText($data);
         return $data;
     }
@@ -40,7 +43,9 @@ class WeeklyReportService
     public function build(int $projectId, string $scope = 'week', mixed $weekStart = null): ?array
     {
         $p = $this->projects->getProjectCore($projectId);
-        if ($p === null) return null;
+        if ($p === null) {
+            return null;
+        }
         $scope = $scope === 'project' ? 'project' : 'week';
         [$start, $end] = $scope === 'week' ? $this->weekRange($weekStart) : ['2000-01-01', '2100-12-31'];
         $inPeriod = static fn(?string $d): bool => ($d = substr((string) $d, 0, 10)) !== '' && $d >= $start && $d <= $end;
@@ -56,23 +61,33 @@ class WeeklyReportService
 
         // Notes per task in the period (comments + execution descriptions), newest first.
         $notes = [];
-        foreach ($activities as $a) $notes[(int) $a['task_id']][] = ['at' => (string) $a['date_creation'], 'who' => $a['user_name'], 'text' => $this->cut($a['content'], 220), 'kind' => 'comentário'];
+        foreach ($activities as $a) {
+            $notes[(int) $a['task_id']][] = ['at' => (string) $a['date_creation'], 'who' => $a['user_name'], 'text' => $this->cut($a['content'], 220), 'kind' => 'comentário'];
+        }
         $taskMinutes = [];
         foreach ($worklogs as $w) {
             $tid = (int) $w['task_id'];
-            if ($tid <= 0) continue;
+            if ($tid <= 0) {
+                continue;
+            }
             $taskMinutes[$tid] = ($taskMinutes[$tid] ?? 0) + (int) $w['minutes'];
             if (($w['work_type'] ?? 'execution') === 'execution' && trim((string) $w['comment']) !== '') {
                 $notes[$tid][] = ['at' => (string) ($w['date_creation'] ?: $w['work_date']), 'who' => $w['user_name'], 'text' => $this->cut($w['comment'], 220), 'kind' => 'execução ' . $w['duration_label']];
             }
         }
-        foreach ($notes as &$list) { usort($list, static fn($a, $b) => strcmp($b['at'], $a['at'])); } unset($list);
+        foreach ($notes as &$list) {
+            usort($list, static fn($a, $b) => strcmp($b['at'], $a['at']));
+        } unset($list);
 
         $meetings = [];
         $meetingTasks = [];
         foreach ($meetingsAll as $m) {
-            if (!$inPeriod($m['start_at'] ?? null)) continue;
-            if ((int) $m['task_id'] > 0) $meetingTasks[(int) $m['task_id']] = true;
+            if (!$inPeriod($m['start_at'] ?? null)) {
+                continue;
+            }
+            if ((int) $m['task_id'] > 0) {
+                $meetingTasks[(int) $m['task_id']] = true;
+            }
             $meetings[] = [
                 'date' => substr((string) $m['start_at'], 0, 16), 'title' => (string) $m['title'], 'duration' => $m['duration_label'],
                 'summary' => $this->cut($m['summary'], 400), 'decisions' => $this->cut($m['decisions'], 400), 'actions' => $this->cut($m['actions'], 400),
@@ -82,7 +97,11 @@ class WeeklyReportService
 
         $owner = static fn(array $t): string => (string) (($t['team_summary'][0]['name'] ?? '') ?: '');
         $pctSum = 0;
-        $delivered = []; $progress = []; $overdue = []; $attention = []; $open = [];
+        $delivered = [];
+        $progress = [];
+        $overdue = [];
+        $attention = [];
+        $open = [];
         $doneTotal = 0;
         foreach ($tasks as $t) {
             $id = (int) $t['id'];
@@ -114,7 +133,9 @@ class WeeklyReportService
             if ($t['is_overdue'] && $planEnd) {
                 $overdue[] = ['name' => $t['name'], 'deadline' => $planEnd, 'days' => max(1, (int) round((strtotime($today) - strtotime($planEnd)) / $day)), 'owner' => $owner($t), 'percent' => (int) $t['percent_done']];
             }
-            if (!empty($t['attention'])) $attention[] = ['name' => $t['name'], 'note' => (string) $t['attention_note'], 'owner' => $owner($t)];
+            if (!empty($t['attention'])) {
+                $attention[] = ['name' => $t['name'], 'note' => (string) $t['attention_note'], 'owner' => $owner($t)];
+            }
         }
         usort($delivered, static fn($a, $b) => strcmp((string) $b['date'], (string) $a['date']));
         usort($overdue, static fn($a, $b) => $b['days'] <=> $a['days']);
@@ -132,27 +153,48 @@ class WeeklyReportService
 
         // Risks found in the data (the AI may rewrite them, never invent numbers).
         $risks = [];
-        if (!empty($p['is_overdue'])) $risks[] = ['title' => 'Projeto com prazo vencido', 'detail' => 'A data limite do projeto (' . $this->br($p['plan_end_date']) . ') já passou.', 'severity' => 'alta', 'action' => ''];
+        if (!empty($p['is_overdue'])) {
+            $risks[] = ['title' => 'Projeto com prazo vencido', 'detail' => 'A data limite do projeto (' . $this->br($p['plan_end_date']) . ') já passou.', 'severity' => 'alta', 'action' => ''];
+        }
         foreach (array_slice($overdue, 0, 4) as $o) {
             $risks[] = ['title' => 'Atraso: ' . $o['name'], 'detail' => $o['days'] . ' dia(s) após o prazo de ' . $this->br($o['deadline']) . ', com ' . $o['percent'] . '% concluído' . ($o['owner'] ? ' (' . $o['owner'] . ')' : '') . '.', 'severity' => $o['days'] > 7 ? 'alta' : 'media', 'action' => ''];
         }
-        if (count($overdue) > 4) $risks[] = ['title' => 'Outras ' . (count($overdue) - 4) . ' tarefa(s) em atraso', 'detail' => 'Ver lista de tarefas do projeto.', 'severity' => 'media', 'action' => ''];
+        if (count($overdue) > 4) {
+            $risks[] = ['title' => 'Outras ' . (count($overdue) - 4) . ' tarefa(s) em atraso', 'detail' => 'Ver lista de tarefas do projeto.', 'severity' => 'media', 'action' => ''];
+        }
         foreach (array_slice($attention, 0, 4) as $a) {
             $risks[] = ['title' => 'Ponto de atenção: ' . $a['name'], 'detail' => $a['note'] ?: 'Marcado como ponto de atenção.', 'severity' => 'media', 'action' => ''];
         }
-        if ($budgetPct !== null && $budgetPct >= 100) $risks[] = ['title' => 'Horas acima do previsto', 'detail' => 'Consumidas ' . WorklogService::formatMinutes($used) . ' de ' . WorklogService::formatMinutes($budget) . ' (' . $budgetPct . '%).', 'severity' => 'alta', 'action' => ''];
-        elseif ($budgetPct !== null && $budgetPct >= 85) $risks[] = ['title' => 'Horas próximas do limite', 'detail' => $budgetPct . '% das horas previstas já consumidas.', 'severity' => 'media', 'action' => ''];
-        if (!empty($p['is_paused'])) $risks[] = ['title' => 'Projeto pausado', 'detail' => 'Estado atual: ' . ($p['state']['name'] ?? '') . '.', 'severity' => 'media', 'action' => ''];
+        if ($budgetPct !== null && $budgetPct >= 100) {
+            $risks[] = ['title' => 'Horas acima do previsto', 'detail' => 'Consumidas ' . WorklogService::formatMinutes($used) . ' de ' . WorklogService::formatMinutes($budget) . ' (' . $budgetPct . '%).', 'severity' => 'alta', 'action' => ''];
+        } elseif ($budgetPct !== null && $budgetPct >= 85) {
+            $risks[] = ['title' => 'Horas próximas do limite', 'detail' => $budgetPct . '% das horas previstas já consumidas.', 'severity' => 'media', 'action' => ''];
+        }
+        if (!empty($p['is_paused'])) {
+            $risks[] = ['title' => 'Projeto pausado', 'detail' => 'Estado atual: ' . ($p['state']['name'] ?? '') . '.', 'severity' => 'media', 'action' => ''];
+        }
 
         // Status: the health set by hand in the project wins; otherwise it follows this report's facts.
         $reasons = ['critico' => [], 'atencao' => []];
-        if (!empty($p['is_overdue'])) $reasons['critico'][] = 'prazo do projeto vencido';
-        if (count($overdue) >= 3) $reasons['critico'][] = count($overdue) . ' tarefas em atraso';
-        elseif ($overdue) $reasons['atencao'][] = count($overdue) . ' tarefa(s) em atraso';
-        if ($budgetPct !== null && $budgetPct >= 100) $reasons['critico'][] = 'horas acima do previsto';
-        elseif ($budgetPct !== null && $budgetPct >= 85) $reasons['atencao'][] = $budgetPct . '% das horas consumidas';
-        if ($attention) $reasons['atencao'][] = count($attention) . ' ponto(s) de atenção';
-        if (!empty($p['is_paused'])) $reasons['atencao'][] = 'projeto pausado';
+        if (!empty($p['is_overdue'])) {
+            $reasons['critico'][] = 'prazo do projeto vencido';
+        }
+        if (count($overdue) >= 3) {
+            $reasons['critico'][] = count($overdue) . ' tarefas em atraso';
+        } elseif ($overdue) {
+            $reasons['atencao'][] = count($overdue) . ' tarefa(s) em atraso';
+        }
+        if ($budgetPct !== null && $budgetPct >= 100) {
+            $reasons['critico'][] = 'horas acima do previsto';
+        } elseif ($budgetPct !== null && $budgetPct >= 85) {
+            $reasons['atencao'][] = $budgetPct . '% das horas consumidas';
+        }
+        if ($attention) {
+            $reasons['atencao'][] = count($attention) . ' ponto(s) de atenção';
+        }
+        if (!empty($p['is_paused'])) {
+            $reasons['atencao'][] = 'projeto pausado';
+        }
         $manual = (string) ($p['health_configured'] ?? 'auto');
         $status = match (true) {
             $manual === 'critical' => 'critico', $manual === 'attention' => 'atencao', $manual === 'good' => 'no_prazo',
@@ -209,28 +251,73 @@ class WeeklyReportService
         $L = [];
         $L[] = 'RELATÓRIO DE STATUS - ' . $d['project']['name'];
         $L[] = 'Período: ' . $d['period_label'] . ' · Status: ' . $statusLabel . ' · Andamento: ' . $k['progress'] . '%';
-        if ($d['headline']) { $L[] = ''; $L[] = $d['headline']; }
-        $L[] = ''; $L[] = 'RESUMO EXECUTIVO'; $L[] = $d['summary'];
-        $L[] = ''; $L[] = 'INDICADORES';
+        if ($d['headline']) {
+            $L[] = '';
+            $L[] = $d['headline'];
+        }
+        $L[] = '';
+        $L[] = 'RESUMO EXECUTIVO';
+        $L[] = $d['summary'];
+        $L[] = '';
+        $L[] = 'INDICADORES';
         $L[] = '• Tarefas concluídas: ' . $k['tasks_done'] . ' de ' . $k['tasks_total'] . ($d['scope'] === 'week' ? ' (' . $k['delivered_period'] . ' no período)' : '');
         $L[] = '• Em atraso: ' . $k['overdue'] . ' · Pontos de atenção: ' . $k['attention'];
         $L[] = '• Horas ' . ($d['scope'] === 'week' ? 'no período: ' . $k['hours_period'] . ' (' . $k['hours_period_exec'] . ' execução, ' . $k['hours_period_meet'] . ' reuniões) · acumulado: ' : 'acumuladas: ') . $k['hours_total'] . ($k['hours_budget'] ? ' de ' . $k['hours_budget'] . ' (' . $k['hours_balance'] . ')' : '');
-        if ($d['highlights']) { $L[] = ''; $L[] = 'DESTAQUES'; foreach ($d['highlights'] as $h) $L[] = '• ' . $h; }
-        $L[] = ''; $L[] = 'ENTREGAS CONCLUÍDAS';
-        if (!$d['delivered']) $L[] = '• Nenhuma entrega concluída no período.';
-        foreach ($d['delivered'] as $x) $L[] = '• ' . $x['name'] . ' — ' . $this->br($x['date']) . ($x['variance_days'] > 0 ? ' (' . $x['variance_days'] . 'd após o prazo)' : ($x['variance_days'] !== null && $x['variance_days'] < 0 ? ' (' . abs($x['variance_days']) . 'd antes do prazo)' : ''));
-        $L[] = ''; $L[] = 'EM ANDAMENTO';
-        if (!$d['progress']) $L[] = '• Nenhuma tarefa com movimentação no período.';
-        foreach ($d['progress'] as $x) $L[] = '• ' . $x['name'] . ' — ' . $x['percent'] . '% · ' . $x['state'] . ($x['deadline'] ? ' · prazo ' . $this->br($x['deadline']) : '') . ($x['late'] ? ' (atrasada)' : '') . ($x['notes'] ? ' · ' . $x['notes'][0]['text'] : '');
-        $L[] = ''; $L[] = 'RISCOS E PONTOS DE ATENÇÃO';
-        if (!$d['risks']) $L[] = '• Nenhum risco identificado nos dados do projeto.';
-        foreach ($d['risks'] as $r) $L[] = '• [' . (['alta' => 'ALTA', 'media' => 'MÉDIA', 'baixa' => 'BAIXA'][$r['severity']] ?? mb_strtoupper($r['severity'])) . '] ' . $r['title'] . ($r['detail'] ? ' — ' . $r['detail'] : '') . ($r['action'] ? ' Ação: ' . $r['action'] : '');
-        if ($d['meetings']) { $L[] = ''; $L[] = 'REUNIÕES E DECISÕES'; foreach ($d['meetings'] as $m) $L[] = '• ' . $this->br($m['date']) . ' — ' . $m['title'] . ($m['decisions'] ? ' · Decisões: ' . $m['decisions'] : '') . ($m['actions'] ? ' · Pendências: ' . $m['actions'] : ''); }
-        $L[] = ''; $L[] = 'PRÓXIMOS PASSOS';
-        if (!$d['next_steps']) $L[] = '• Nenhuma tarefa em aberto.';
-        foreach ($d['next_steps'] as $n) $L[] = '• ' . ($n['action'] ?? $n['name']) . (!empty($n['owner']) ? ' — ' . $n['owner'] : '') . (!empty($n['deadline']) ? ' · até ' . $this->br($n['deadline']) : '');
-        if ($d['client_asks']) { $L[] = ''; $L[] = 'DECISÕES / APOIO NECESSÁRIO DO CLIENTE'; foreach ($d['client_asks'] as $a) $L[] = '• ' . $a; }
-        $L[] = ''; $L[] = 'Gerado pelo Pellissari Project em ' . $this->br($d['generated_at']) . ' ' . substr($d['generated_at'], 11, 5) . '.';
+        if ($d['highlights']) {
+            $L[] = '';
+            $L[] = 'DESTAQUES';
+            foreach ($d['highlights'] as $h) {
+                $L[] = '• ' . $h;
+            }
+        }
+        $L[] = '';
+        $L[] = 'ENTREGAS CONCLUÍDAS';
+        if (!$d['delivered']) {
+            $L[] = '• Nenhuma entrega concluída no período.';
+        }
+        foreach ($d['delivered'] as $x) {
+            $L[] = '• ' . $x['name'] . ' — ' . $this->br($x['date']) . ($x['variance_days'] > 0 ? ' (' . $x['variance_days'] . 'd após o prazo)' : ($x['variance_days'] !== null && $x['variance_days'] < 0 ? ' (' . abs($x['variance_days']) . 'd antes do prazo)' : ''));
+        }
+        $L[] = '';
+        $L[] = 'EM ANDAMENTO';
+        if (!$d['progress']) {
+            $L[] = '• Nenhuma tarefa com movimentação no período.';
+        }
+        foreach ($d['progress'] as $x) {
+            $L[] = '• ' . $x['name'] . ' — ' . $x['percent'] . '% · ' . $x['state'] . ($x['deadline'] ? ' · prazo ' . $this->br($x['deadline']) : '') . ($x['late'] ? ' (atrasada)' : '') . ($x['notes'] ? ' · ' . $x['notes'][0]['text'] : '');
+        }
+        $L[] = '';
+        $L[] = 'RISCOS E PONTOS DE ATENÇÃO';
+        if (!$d['risks']) {
+            $L[] = '• Nenhum risco identificado nos dados do projeto.';
+        }
+        foreach ($d['risks'] as $r) {
+            $L[] = '• [' . (['alta' => 'ALTA', 'media' => 'MÉDIA', 'baixa' => 'BAIXA'][$r['severity']] ?? mb_strtoupper($r['severity'])) . '] ' . $r['title'] . ($r['detail'] ? ' — ' . $r['detail'] : '') . ($r['action'] ? ' Ação: ' . $r['action'] : '');
+        }
+        if ($d['meetings']) {
+            $L[] = '';
+            $L[] = 'REUNIÕES E DECISÕES';
+            foreach ($d['meetings'] as $m) {
+                $L[] = '• ' . $this->br($m['date']) . ' — ' . $m['title'] . ($m['decisions'] ? ' · Decisões: ' . $m['decisions'] : '') . ($m['actions'] ? ' · Pendências: ' . $m['actions'] : '');
+            }
+        }
+        $L[] = '';
+        $L[] = 'PRÓXIMOS PASSOS';
+        if (!$d['next_steps']) {
+            $L[] = '• Nenhuma tarefa em aberto.';
+        }
+        foreach ($d['next_steps'] as $n) {
+            $L[] = '• ' . ($n['action'] ?? $n['name']) . (!empty($n['owner']) ? ' — ' . $n['owner'] : '') . (!empty($n['deadline']) ? ' · até ' . $this->br($n['deadline']) : '');
+        }
+        if ($d['client_asks']) {
+            $L[] = '';
+            $L[] = 'DECISÕES / APOIO NECESSÁRIO DO CLIENTE';
+            foreach ($d['client_asks'] as $a) {
+                $L[] = '• ' . $a;
+            }
+        }
+        $L[] = '';
+        $L[] = 'Gerado pelo Pellissari Project em ' . $this->br($d['generated_at']) . ' ' . substr($d['generated_at'], 11, 5) . '.';
         return implode("\n", $L);
     }
 
@@ -249,7 +336,9 @@ class WeeklyReportService
         } else {
             $s[] = 'Não há tarefas em atraso.';
         }
-        if ($k['hours_budget']) $s[] = sprintf('Foram consumidas %s das %s previstas (%d%%).', $k['hours_total'], $k['hours_budget'], (int) $k['hours_budget_pct']);
+        if ($k['hours_budget']) {
+            $s[] = sprintf('Foram consumidas %s das %s previstas (%d%%).', $k['hours_total'], $k['hours_budget'], (int) $k['hours_budget_pct']);
+        }
         return implode(' ', $s);
     }
 
@@ -269,20 +358,30 @@ class WeeklyReportService
     {
         global $DB;
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE) || !$DB->tableExists(self::TABLE)) return false;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE) || !$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         [$start, $end] = $this->weekRange($weekStart);
         $content = mb_substr(trim($content), 0, 400000);
-        if ($content === '') return false;
+        if ($content === '') {
+            return false;
+        }
         try {
             $DB->doQuery('START TRANSACTION');
             $DB->delete(self::TABLE, ['projects_id' => $projectId, 'week_start' => $start]);
             $ok = $DB->insert(self::TABLE, ['projects_id' => $projectId, 'week_start' => $start, 'week_end' => $end, 'content' => $content, 'users_id' => (int) Session::getLoginUserID(), 'date_generation' => date('Y-m-d H:i:s')]);
-            if (!$ok) { $DB->doQuery('ROLLBACK'); return false; }
+            if (!$ok) {
+                $DB->doQuery('ROLLBACK');
+                return false;
+            }
             $id = (int) $DB->insertId();
             $DB->doQuery('COMMIT');
             return $id;
         } catch (\Throwable $e) {
-            try { $DB->doQuery('ROLLBACK'); } catch (\Throwable) {}
+            try {
+                $DB->doQuery('ROLLBACK');
+            } catch (\Throwable) {
+            }
             \Toolbox::logError('[Project Flow] weekly report transaction: ' . $e->getMessage());
             return false;
         }
@@ -292,7 +391,9 @@ class WeeklyReportService
     {
         global $DB;
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$DB->tableExists(self::TABLE)) return [];
+        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $out = [];
         foreach ($DB->request(['FROM' => self::TABLE, 'WHERE' => ['projects_id' => $projectId], 'ORDERBY' => ['week_start DESC'], 'LIMIT' => max(1, min(100, $limit))]) as $r) {
             $content = (string) $r['content'];

@@ -9,9 +9,18 @@ use Session;
 
 class Menu extends CommonGLPI
 {
-    public static function getTypeName($nb = 0): string { return 'Project Flow'; }
-    public static function getMenuName($nb = 0): string { return 'Project Flow'; }
-    public static function getIcon(): string { return 'ti ti-layout-kanban'; }
+    public static function getTypeName($nb = 0): string
+    {
+        return 'Project Flow';
+    }
+    public static function getMenuName($nb = 0): string
+    {
+        return 'Project Flow';
+    }
+    public static function getIcon(): string
+    {
+        return 'ti ti-layout-kanban';
+    }
 
     public static function getMenuContent(): array
     {

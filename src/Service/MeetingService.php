@@ -10,20 +10,26 @@ class MeetingService
 {
     private const TABLE = 'glpi_plugin_projectflow_meetings';
 
-    public function __construct(private readonly WorklogService $worklogs = new WorklogService()) {}
+    public function __construct(private readonly WorklogService $worklogs = new WorklogService())
+    {
+    }
 
     public function getForProject(int $projectId, int $limit = 200): array
     {
         global $DB;
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$DB->tableExists(self::TABLE)) return [];
+        if (!$project->getFromDB($projectId) || !$project->canViewItem() || !$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $items = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => self::TABLE,
             'WHERE' => ['projects_id' => $projectId],
             'ORDERBY' => ['start_at DESC', 'id DESC'],
             'LIMIT' => max(1, min($limit, 500)),
-        ]) as $row) {
+            ]) as $row
+        ) {
             $items[] = $this->normalize($row, $project->can($projectId, UPDATE));
         }
         return $items;
@@ -33,14 +39,18 @@ class MeetingService
     {
         global $DB;
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canViewItem() || !$DB->tableExists(self::TABLE)) return [];
+        if (!$task->getFromDB($taskId) || !$task->canViewItem() || !$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $items = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => self::TABLE,
             'WHERE' => ['projecttasks_id' => $taskId],
             'ORDERBY' => ['start_at DESC', 'id DESC'],
             'LIMIT' => max(1, min($limit, 500)),
-        ]) as $row) {
+            ]) as $row
+        ) {
             $items[] = $this->normalize($row, $task->canUpdateItem());
         }
         return $items;
@@ -49,53 +59,71 @@ class MeetingService
     public function create(int $projectId, array $input): int|false
     {
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) return false;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) {
+            return false;
+        }
         return $this->insertMeeting($projectId, 0, $input);
     }
 
     public function createForTask(int $taskId, array $input): int|false
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         return $this->insertMeeting((int) $task->fields['projects_id'], $taskId, $input);
     }
 
     public function update(int $projectId, int $meetingId, array $input): bool
     {
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) return false;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) {
+            return false;
+        }
         return $this->updateMeeting(['id' => $meetingId, 'projects_id' => $projectId], $input);
     }
 
     public function updateForTask(int $taskId, int $meetingId, array $input): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         return $this->updateMeeting(['id' => $meetingId, 'projecttasks_id' => $taskId], $input);
     }
 
     public function delete(int $projectId, int $meetingId): bool
     {
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) return false;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) {
+            return false;
+        }
         return $this->deleteMeeting(['id' => $meetingId, 'projects_id' => $projectId]);
     }
 
     public function deleteForTask(int $taskId, int $meetingId): bool
     {
         $task = new ProjectTask();
-        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) return false;
+        if (!$task->getFromDB($taskId) || !$task->canUpdateItem()) {
+            return false;
+        }
         return $this->deleteMeeting(['id' => $meetingId, 'projecttasks_id' => $taskId]);
     }
 
     private function insertMeeting(int $projectId, int $taskId, array $input): int|false
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return false;
+        if (!$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $title = mb_substr(trim(strip_tags((string) ($input['title'] ?? ''))), 0, 255);
-        if ($title === '') return false;
+        if ($title === '') {
+            return false;
+        }
         $start = $this->date($input['start_at'] ?? null);
-        if (!$start) return false;
+        if (!$start) {
+            return false;
+        }
         $minutes = max(1, min(1440, (int) ($input['duration_minutes'] ?? 60)));
         $now = date('Y-m-d H:i:s');
         $uid = (int) Session::getLoginUserID();
@@ -127,7 +155,10 @@ class MeetingService
             $DB->doQuery('COMMIT');
             return $id;
         } catch (\Throwable $e) {
-            try { $DB->doQuery('ROLLBACK'); } catch (\Throwable) {}
+            try {
+                $DB->doQuery('ROLLBACK');
+            } catch (\Throwable) {
+            }
             \Toolbox::logError('[Project Flow] create meeting transaction: ' . $e->getMessage());
             return false;
         }
@@ -136,9 +167,13 @@ class MeetingService
     private function updateMeeting(array $where, array $input): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return false;
+        if (!$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $it = $DB->request(['FROM' => self::TABLE, 'WHERE' => $where, 'LIMIT' => 1]);
-        if (!$it->count()) return false;
+        if (!$it->count()) {
+            return false;
+        }
         $old = $it->current();
         $data = ['date_mod' => date('Y-m-d H:i:s')];
         foreach (['title', 'participants', 'summary', 'decisions', 'actions'] as $field) {
@@ -146,10 +181,14 @@ class MeetingService
                 $data[$field] = mb_substr(trim(strip_tags((string) $input[$field])), 0, $field === 'title' ? 255 : 10000);
             }
         }
-        if (isset($data['title']) && $data['title'] === '') return false;
+        if (isset($data['title']) && $data['title'] === '') {
+            return false;
+        }
         if (array_key_exists('start_at', $input)) {
             $date = $this->date($input['start_at']);
-            if (!$date) return false;
+            if (!$date) {
+                return false;
+            }
             $data['start_at'] = $date;
         }
         if (array_key_exists('duration_minutes', $input)) {
@@ -162,22 +201,27 @@ class MeetingService
                 return false;
             }
             $merged = array_merge($old, $data);
-            if (!$this->worklogs->syncMeetingLog(
-                (int) $merged['projects_id'],
-                (int) $merged['id'],
-                (int) $merged['users_id'],
-                date('Y-m-d', strtotime((string) $merged['start_at'])),
-                (int) $merged['duration_minutes'],
-                'Reunião: ' . (string) $merged['title'],
-                (int) ($merged['projecttasks_id'] ?? 0),
-            )) {
+            if (
+                !$this->worklogs->syncMeetingLog(
+                    (int) $merged['projects_id'],
+                    (int) $merged['id'],
+                    (int) $merged['users_id'],
+                    date('Y-m-d', strtotime((string) $merged['start_at'])),
+                    (int) $merged['duration_minutes'],
+                    'Reunião: ' . (string) $merged['title'],
+                    (int) ($merged['projecttasks_id'] ?? 0),
+                )
+            ) {
                 $DB->doQuery('ROLLBACK');
                 return false;
             }
             $DB->doQuery('COMMIT');
             return true;
         } catch (\Throwable $e) {
-            try { $DB->doQuery('ROLLBACK'); } catch (\Throwable) {}
+            try {
+                $DB->doQuery('ROLLBACK');
+            } catch (\Throwable) {
+            }
             \Toolbox::logError('[Project Flow] update meeting transaction: ' . $e->getMessage());
             return false;
         }
@@ -186,9 +230,13 @@ class MeetingService
     private function deleteMeeting(array $where): bool
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return false;
+        if (!$DB->tableExists(self::TABLE)) {
+            return false;
+        }
         $it = $DB->request(['FROM' => self::TABLE, 'WHERE' => $where, 'LIMIT' => 1]);
-        if (!$it->count()) return false;
+        if (!$it->count()) {
+            return false;
+        }
         $row = $it->current();
         try {
             $DB->doQuery('START TRANSACTION');
@@ -203,7 +251,10 @@ class MeetingService
             $DB->doQuery('COMMIT');
             return true;
         } catch (\Throwable $e) {
-            try { $DB->doQuery('ROLLBACK'); } catch (\Throwable) {}
+            try {
+                $DB->doQuery('ROLLBACK');
+            } catch (\Throwable) {
+            }
             \Toolbox::logError('[Project Flow] delete meeting transaction: ' . $e->getMessage());
             return false;
         }
@@ -233,7 +284,9 @@ class MeetingService
     private function date(mixed $value): ?string
     {
         $value = trim((string) $value);
-        if ($value === '') return null;
+        if ($value === '') {
+            return null;
+        }
         $ts = strtotime($value);
         return $ts ? date('Y-m-d H:i:s', $ts) : null;
     }

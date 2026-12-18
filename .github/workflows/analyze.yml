@@ -142,6 +142,11 @@ jobs:
           XML
 
           cd "$W"
+          # Com composer.json na raiz, o Psalm exige vendor/autoload.php ("Could not find any
+          # composer autoloaders") e sai com código 1. Gera só o autoloader, sem instalar nada.
+          if [ -f composer.json ] && [ ! -f vendor/autoload.php ]; then
+            composer dump-autoload --no-interaction --quiet
+          fi
           rc=0
           php -d memory_limit=3G "$RUNNER_TEMP/psalm/vendor/bin/psalm" \
             --config="$RUNNER_TEMP/psalm.xml" --taint-analysis --no-progress --threads=2 \

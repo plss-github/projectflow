@@ -15,11 +15,18 @@ class ManagerController
         $uid = (int) Session::getLoginUserID();
         $canOthers = ManagerService::canViewOthers();
         $managerId = $canOthers ? max(0, (int) ($get['manager'] ?? 0)) : 0;
-        if ($managerId <= 0) $managerId = $uid;
+        if ($managerId <= 0) {
+            $managerId = $uid;
+        }
         $data = (new ManagerService())->build($managerId);
         $base = PLUGIN_PROJECTFLOW_WEBDIR;
         $firstTab = 'costs';
-        foreach (['costs', 'overdue', 'unassigned', 'stale'] as $k) if (!empty($data['inbox'][$k])) { $firstTab = $k; break; }
+        foreach (['costs', 'overdue', 'unassigned', 'stale'] as $k) {
+            if (!empty($data['inbox'][$k])) {
+                $firstTab = $k;
+                break;
+            }
+        }
         return $data + [
             'first_tab' => $firstTab,
             'is_self' => $managerId === $uid,

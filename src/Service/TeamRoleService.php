@@ -19,7 +19,9 @@ class TeamRoleService
     public static function ensureTables(): void
     {
         static $done = false;
-        if ($done) return;
+        if ($done) {
+            return;
+        }
         $done = true;
         global $DB;
         if (!$DB->tableExists(self::ROLES)) {
@@ -37,7 +39,9 @@ class TeamRoleService
         if (!$DB->fieldExists(self::ROLES, 'projects_id')) {
             // 3.5.0 early builds had one global catalog: functions become per project.
             $DB->doQuery('ALTER TABLE `' . self::ROLES . '` ADD `projects_id` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `id`');
-            if (self::hasIndex($DB, self::ROLES, 'uniq_name')) $DB->doQuery('ALTER TABLE `' . self::ROLES . '` DROP INDEX `uniq_name`');
+            if (self::hasIndex($DB, self::ROLES, 'uniq_name')) {
+                $DB->doQuery('ALTER TABLE `' . self::ROLES . '` DROP INDEX `uniq_name`');
+            }
             $DB->doQuery('ALTER TABLE `' . self::ROLES . '` ADD UNIQUE KEY `uniq_project_name` (`projects_id`, `name`)');
             self::$migrateGlobal = true;
         }
@@ -57,7 +61,11 @@ class TeamRoleService
 
     private static function hasIndex($DB, string $table, string $index): bool
     {
-        foreach ($DB->doQuery("SHOW INDEX FROM `$table`") as $row) if (($row['Key_name'] ?? '') === $index) return true;
+        foreach ($DB->doQuery("SHOW INDEX FROM `$table`") as $row) {
+            if (($row['Key_name'] ?? '') === $index) {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -65,9 +73,12 @@ class TeamRoleService
     private static function migrateGlobalRoles(): void
     {
         global $DB;
-        if (!self::$migrateGlobal || !$DB->tableExists(self::ASSIGN)) return;
+        if (!self::$migrateGlobal || !$DB->tableExists(self::ASSIGN)) {
+            return;
+        }
         self::$migrateGlobal = false;
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => [self::ASSIGN . '.id AS aid', self::ASSIGN . '.roles_id', ProjectTeam::getTable() . '.projects_id', self::ROLES . '.name', self::ROLES . '.color', self::ROLES . '.comment'],
             'FROM' => self::ASSIGN,
             'INNER JOIN' => [
@@ -75,11 +86,14 @@ class TeamRoleService
                 ProjectTeam::getTable() => ['ON' => [self::ASSIGN => 'projectteams_id', ProjectTeam::getTable() => 'id']],
             ],
             'WHERE' => [self::ROLES . '.projects_id' => 0],
-        ]) as $r) {
+            ]) as $r
+        ) {
             $pid = (int) $r['projects_id'];
             $existing = $DB->request(['SELECT' => ['id'], 'FROM' => self::ROLES, 'WHERE' => ['projects_id' => $pid, 'name' => $r['name']], 'LIMIT' => 1])->current();
             $newId = $existing ? (int) $existing['id'] : ($DB->insert(self::ROLES, ['projects_id' => $pid, 'name' => $r['name'], 'color' => $r['color'], 'comment' => $r['comment'], 'date_mod' => date('Y-m-d H:i:s')]) ? (int) $DB->insertId() : 0);
-            if ($newId) $DB->update(self::ASSIGN, ['roles_id' => $newId], ['id' => (int) $r['aid']]);
+            if ($newId) {
+                $DB->update(self::ASSIGN, ['roles_id' => $newId], ['id' => (int) $r['aid']]);
+            }
         }
         $DB->delete(self::ROLES, ['projects_id' => 0]);
     }
@@ -90,7 +104,9 @@ class TeamRoleService
         self::ensureTables();
         self::migrateGlobalRoles();
         $usage = [];
-        foreach ($DB->request(['SELECT' => ['roles_id'], 'FROM' => self::ASSIGN]) as $r) $usage[(int) $r['roles_id']] = ($usage[(int) $r['roles_id']] ?? 0) + 1;
+        foreach ($DB->request(['SELECT' => ['roles_id'], 'FROM' => self::ASSIGN]) as $r) {
+            $usage[(int) $r['roles_id']] = ($usage[(int) $r['roles_id']] ?? 0) + 1;
+        }
         $out = [];
         foreach ($DB->request(['FROM' => self::ROLES, 'WHERE' => ['projects_id' => $projectId], 'ORDERBY' => ['name ASC']]) as $r) {
             $id = (int) $r['id'];
@@ -110,9 +126,13 @@ class TeamRoleService
     {
         global $DB;
         self::ensureTables();
-        if (!self::canManage($projectId)) return false;
+        if (!self::canManage($projectId)) {
+            return false;
+        }
         $name = mb_substr(trim(strip_tags((string) ($input['name'] ?? ''))), 0, 120);
-        if ($name === '') return false;
+        if ($name === '') {
+            return false;
+        }
         $color = (string) ($input['color'] ?? '');
         $data = [
             'name' => $name,
@@ -122,9 +142,13 @@ class TeamRoleService
         ];
         $id = (int) ($input['role_id'] ?? 0);
         $dup = $DB->request(['SELECT' => ['id'], 'FROM' => self::ROLES, 'WHERE' => ['projects_id' => $projectId, 'name' => $name], 'LIMIT' => 1])->current();
-        if ($dup && (int) $dup['id'] !== $id) return false;
+        if ($dup && (int) $dup['id'] !== $id) {
+            return false;
+        }
         if ($id > 0) {
-            if (!countElementsInTable(self::ROLES, ['id' => $id, 'projects_id' => $projectId])) return false;
+            if (!countElementsInTable(self::ROLES, ['id' => $id, 'projects_id' => $projectId])) {
+                return false;
+            }
             return $DB->update(self::ROLES, $data, ['id' => $id]) ? $id : false;
         }
         return $DB->insert(self::ROLES, $data + ['projects_id' => $projectId]) ? (int) $DB->insertId() : false;
@@ -135,8 +159,12 @@ class TeamRoleService
     {
         global $DB;
         self::ensureTables();
-        if (!self::canManage($projectId) || $roleId <= 0) return false;
-        if (!countElementsInTable(self::ROLES, ['id' => $roleId, 'projects_id' => $projectId])) return false;
+        if (!self::canManage($projectId) || $roleId <= 0) {
+            return false;
+        }
+        if (!countElementsInTable(self::ROLES, ['id' => $roleId, 'projects_id' => $projectId])) {
+            return false;
+        }
         $DB->delete(self::ASSIGN, ['roles_id' => $roleId]);
         return (bool) $DB->delete(self::ROLES, ['id' => $roleId]);
     }
@@ -147,12 +175,20 @@ class TeamRoleService
         global $DB;
         self::ensureTables();
         $project = new Project();
-        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) return false;
+        if (!$project->getFromDB($projectId) || !$project->can($projectId, UPDATE)) {
+            return false;
+        }
         $rel = new ProjectTeam();
-        if (!$rel->getFromDB($teamRelationId) || (int) $rel->fields['projects_id'] !== $projectId) return false;
+        if (!$rel->getFromDB($teamRelationId) || (int) $rel->fields['projects_id'] !== $projectId) {
+            return false;
+        }
         $DB->delete(self::ASSIGN, ['projectteams_id' => $teamRelationId]);
-        if ($roleId <= 0) return true;
-        if (!countElementsInTable(self::ROLES, ['id' => $roleId, 'projects_id' => $projectId])) return false;
+        if ($roleId <= 0) {
+            return true;
+        }
+        if (!countElementsInTable(self::ROLES, ['id' => $roleId, 'projects_id' => $projectId])) {
+            return false;
+        }
         return (bool) $DB->insert(self::ASSIGN, ['projectteams_id' => $teamRelationId, 'roles_id' => $roleId]);
     }
 
@@ -162,13 +198,19 @@ class TeamRoleService
         global $DB;
         self::ensureTables();
         $relationIds = array_values(array_filter(array_map('intval', $relationIds)));
-        if (!$relationIds) return [];
+        if (!$relationIds) {
+            return [];
+        }
         self::migrateGlobalRoles();
         $roles = [];
-        foreach ($DB->request(['FROM' => self::ROLES]) as $r) $roles[(int) $r['id']] = ['id' => (int) $r['id'], 'name' => (string) $r['name'], 'color' => (string) ($r['color'] ?: '#4263eb'), 'comment' => (string) $r['comment']];
+        foreach ($DB->request(['FROM' => self::ROLES]) as $r) {
+            $roles[(int) $r['id']] = ['id' => (int) $r['id'], 'name' => (string) $r['name'], 'color' => (string) ($r['color'] ?: '#4263eb'), 'comment' => (string) $r['comment']];
+        }
         $out = [];
         foreach ($DB->request(['FROM' => self::ASSIGN, 'WHERE' => ['projectteams_id' => $relationIds]]) as $a) {
-            if (isset($roles[(int) $a['roles_id']])) $out[(int) $a['projectteams_id']] = $roles[(int) $a['roles_id']];
+            if (isset($roles[(int) $a['roles_id']])) {
+                $out[(int) $a['projectteams_id']] = $roles[(int) $a['roles_id']];
+            }
         }
         return $out;
     }
@@ -176,7 +218,9 @@ class TeamRoleService
     public function forgetRelation(int $teamRelationId): void
     {
         global $DB;
-        if ($DB->tableExists(self::ASSIGN)) $DB->delete(self::ASSIGN, ['projectteams_id' => $teamRelationId]);
+        if ($DB->tableExists(self::ASSIGN)) {
+            $DB->delete(self::ASSIGN, ['projectteams_id' => $teamRelationId]);
+        }
     }
 
     /**
@@ -192,13 +236,23 @@ class TeamRoleService
         foreach ($DB->request(['FROM' => self::ROLES, 'WHERE' => ['projects_id' => $sourceProjectId]]) as $r) {
             $existing = $DB->request(['SELECT' => ['id'], 'FROM' => self::ROLES, 'WHERE' => ['projects_id' => $targetProjectId, 'name' => $r['name']], 'LIMIT' => 1])->current();
             $newId = $existing ? (int) $existing['id'] : ($DB->insert(self::ROLES, ['projects_id' => $targetProjectId, 'name' => $r['name'], 'color' => $r['color'], 'comment' => $r['comment'], 'date_mod' => date('Y-m-d H:i:s')]) ? (int) $DB->insertId() : 0);
-            if ($newId) $roleMap[(int) $r['id']] = $newId;
+            if ($newId) {
+                $roleMap[(int) $r['id']] = $newId;
+            }
         }
-        if (!$roleMap) return;
+        if (!$roleMap) {
+            return;
+        }
         $srcMember = [];
-        foreach ($DB->request(['FROM' => ProjectTeam::getTable(), 'WHERE' => ['projects_id' => $sourceProjectId]]) as $r) $srcMember[$r['itemtype'] . '#' . $r['items_id']] = (int) $r['id'];
+        foreach ($DB->request(['FROM' => ProjectTeam::getTable(), 'WHERE' => ['projects_id' => $sourceProjectId]]) as $r) {
+            $srcMember[$r['itemtype'] . '#' . $r['items_id']] = (int) $r['id'];
+        }
         $assigned = [];
-        if ($srcMember) foreach ($DB->request(['FROM' => self::ASSIGN, 'WHERE' => ['projectteams_id' => array_values($srcMember)]]) as $a) $assigned[(int) $a['projectteams_id']] = (int) $a['roles_id'];
+        if ($srcMember) {
+            foreach ($DB->request(['FROM' => self::ASSIGN, 'WHERE' => ['projectteams_id' => array_values($srcMember)]]) as $a) {
+                $assigned[(int) $a['projectteams_id']] = (int) $a['roles_id'];
+            }
+        }
         foreach ($DB->request(['FROM' => ProjectTeam::getTable(), 'WHERE' => ['projects_id' => $targetProjectId]]) as $r) {
             $src = $srcMember[$r['itemtype'] . '#' . $r['items_id']] ?? 0;
             $role = $roleMap[$assigned[$src] ?? 0] ?? 0;
@@ -214,9 +268,13 @@ class TeamRoleService
         global $DB;
         self::ensureTables();
         foreach (array_slice($rows, 0, 50) as $row) {
-            if (!is_array($row)) continue;
+            if (!is_array($row)) {
+                continue;
+            }
             $name = mb_substr(trim(strip_tags((string) ($row['name'] ?? ''))), 0, 120);
-            if ($name === '' || countElementsInTable(self::ROLES, ['projects_id' => $projectId, 'name' => $name])) continue;
+            if ($name === '' || countElementsInTable(self::ROLES, ['projects_id' => $projectId, 'name' => $name])) {
+                continue;
+            }
             $color = (string) ($row['color'] ?? '');
             $DB->insert(self::ROLES, ['projects_id' => $projectId, 'name' => $name, 'color' => preg_match('/^#[0-9a-fA-F]{6}$/', $color) ? $color : '#4263eb', 'comment' => '', 'date_mod' => date('Y-m-d H:i:s')]);
         }
@@ -226,10 +284,16 @@ class TeamRoleService
     public function forgetProject(int $projectId): void
     {
         global $DB;
-        if (!$DB->tableExists(self::ROLES)) return;
+        if (!$DB->tableExists(self::ROLES)) {
+            return;
+        }
         $ids = [];
-        foreach ($DB->request(['SELECT' => ['id'], 'FROM' => self::ROLES, 'WHERE' => ['projects_id' => $projectId]]) as $r) $ids[] = (int) $r['id'];
-        if ($ids) $DB->delete(self::ASSIGN, ['roles_id' => $ids]);
+        foreach ($DB->request(['SELECT' => ['id'], 'FROM' => self::ROLES, 'WHERE' => ['projects_id' => $projectId]]) as $r) {
+            $ids[] = (int) $r['id'];
+        }
+        if ($ids) {
+            $DB->delete(self::ASSIGN, ['roles_id' => $ids]);
+        }
         $DB->delete(self::ROLES, ['projects_id' => $projectId]);
     }
 }

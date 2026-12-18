@@ -223,13 +223,15 @@ final class RuleEngine
     private static function firstTaskUser(int $taskId): int
     {
         global $DB;
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'SELECT' => ['items_id'],
             'FROM' => ProjectTaskTeam::getTable(),
             'WHERE' => ['projecttasks_id' => $taskId, 'itemtype' => User::class],
             'ORDER' => ['id ASC'],
             'LIMIT' => 1,
-        ]) as $row) {
+            ]) as $row
+        ) {
             return (int) $row['items_id'];
         }
         return 0;
@@ -255,10 +257,18 @@ final class RuleEngine
         $users = array_map('intval', (array) ($output['_pf_team_users'] ?? []));
         $groups = array_map('intval', (array) ($output['_pf_team_groups'] ?? []));
         // A manager / manager group set by a rule is also part of the team (as in Project Flow forms).
-        if (!empty($output['users_id'])) $users[] = (int) $output['users_id'];
-        if (!empty($output['groups_id'])) $groups[] = (int) $output['groups_id'];
-        foreach (array_unique($users) as $uid) self::addProjectMember($id, User::class, $uid);
-        foreach (array_unique($groups) as $gid) self::addProjectMember($id, Group::class, $gid);
+        if (!empty($output['users_id'])) {
+            $users[] = (int) $output['users_id'];
+        }
+        if (!empty($output['groups_id'])) {
+            $groups[] = (int) $output['groups_id'];
+        }
+        foreach (array_unique($users) as $uid) {
+            self::addProjectMember($id, User::class, $uid);
+        }
+        foreach (array_unique($groups) as $gid) {
+            self::addProjectMember($id, Group::class, $gid);
+        }
 
         $map = [
             '_pf_portfolio' => 'portfolio', '_pf_sponsor' => 'sponsor', '_pf_risk_level' => 'risk_level',
@@ -266,16 +276,20 @@ final class RuleEngine
         ];
         $meta = [];
         foreach ($map as $action => $field) {
-            if (array_key_exists($action, $output)) $meta[$field] = (string) $output[$action];
+            if (array_key_exists($action, $output)) {
+                $meta[$field] = (string) $output[$action];
+            }
         }
         if ($meta !== []) {
             (new MetaService())->save($id, $meta);
         }
 
         $template = (int) ($output['_pf_apply_template'] ?? 0);
-        if ($template > 0 && ($output['_pf_event'] ?? '') === 'add'
+        if (
+            $template > 0 && ($output['_pf_event'] ?? '') === 'add'
             && $template !== (int) ($output['_pf_source_template'] ?? 0)
-            && empty(self::$appliedTemplates[$id . ':' . $template])) {
+            && empty(self::$appliedTemplates[$id . ':' . $template])
+        ) {
             self::$appliedTemplates[$id . ':' . $template] = true;
             self::applyTemplate($project, $template);
         }
@@ -288,8 +302,12 @@ final class RuleEngine
             return;
         }
         $meta = [];
-        if (array_key_exists('_pf_priority', $output)) $meta['priority'] = (int) $output['_pf_priority'];
-        if (!empty($output['_pf_attention'])) $meta['attention'] = 1;
+        if (array_key_exists('_pf_priority', $output)) {
+            $meta['priority'] = (int) $output['_pf_priority'];
+        }
+        if (!empty($output['_pf_attention'])) {
+            $meta['attention'] = 1;
+        }
         if (trim((string) ($output['_pf_attention_note'] ?? '')) !== '') {
             $meta['attention'] = 1;
             $meta['attention_note'] = (string) $output['_pf_attention_note'];
@@ -299,10 +317,16 @@ final class RuleEngine
         }
         $projectId = (int) ($task->fields['projects_id'] ?? 0);
         $members = [];
-        foreach ((array) ($output['_pf_team_users'] ?? []) as $uid) $members[] = [User::class, (int) $uid];
-        foreach ((array) ($output['_pf_team_groups'] ?? []) as $gid) $members[] = [Group::class, (int) $gid];
+        foreach ((array) ($output['_pf_team_users'] ?? []) as $uid) {
+            $members[] = [User::class, (int) $uid];
+        }
+        foreach ((array) ($output['_pf_team_groups'] ?? []) as $gid) {
+            $members[] = [Group::class, (int) $gid];
+        }
         foreach ($members as [$itemtype, $itemId]) {
-            if ($itemId <= 0) continue;
+            if ($itemId <= 0) {
+                continue;
+            }
             $where = ['projecttasks_id' => $id, 'itemtype' => $itemtype, 'items_id' => $itemId];
             if (!countElementsInTable(ProjectTaskTeam::getTable(), $where)) {
                 (new ProjectTaskTeam())->add($where);
@@ -315,9 +339,13 @@ final class RuleEngine
 
     private static function addProjectMember(int $projectId, string $itemtype, int $itemId): void
     {
-        if ($itemId <= 0) return;
+        if ($itemId <= 0) {
+            return;
+        }
         $member = getItemForItemtype($itemtype);
-        if (!$member || !$member->getFromDB($itemId)) return;
+        if (!$member || !$member->getFromDB($itemId)) {
+            return;
+        }
         $where = ['projects_id' => $projectId, 'itemtype' => $itemtype, 'items_id' => $itemId];
         if (!countElementsInTable(ProjectTeam::getTable(), $where)) {
             (new ProjectTeam())->add($where);
@@ -340,21 +368,27 @@ final class RuleEngine
         $shift = 0;
         $tplStart = strtotime((string) ($template->fields['plan_start_date'] ?? '')) ?: 0;
         $prjStart = strtotime((string) ($project->fields['plan_start_date'] ?? '')) ?: 0;
-        if ($tplStart && $prjStart) $shift = $prjStart - $tplStart;
+        if ($tplStart && $prjStart) {
+            $shift = $prjStart - $tplStart;
+        }
         $date = static function (mixed $value) use ($shift): ?string {
             $ts = strtotime((string) $value);
             return ($value && $ts) ? date('Y-m-d H:i:s', $ts + $shift) : null;
         };
 
         $rows = [];
-        foreach ($DB->request([
+        foreach (
+            $DB->request([
             'FROM' => ProjectTask::getTable(),
             'WHERE' => ['projects_id' => $templateId, 'is_deleted' => 0],
             'ORDER' => ['id ASC'],
-        ]) as $row) {
+            ]) as $row
+        ) {
             $rows[(int) $row['id']] = $row;
         }
-        if ($rows === []) return;
+        if ($rows === []) {
+            return;
+        }
         $metas = new MetaService();
         $sourceMetas = $metas->getTaskMetas(array_keys($rows));
 
@@ -363,7 +397,9 @@ final class RuleEngine
         while ($rows !== [] && $guard++ < 50) {
             foreach ($rows as $sourceId => $row) {
                 $parent = (int) $row['projecttasks_id'];
-                if ($parent > 0 && isset($rows[$parent])) continue; // parent not copied yet
+                if ($parent > 0 && isset($rows[$parent])) {
+                    continue; // parent not copied yet
+                }
                 unset($rows[$sourceId]);
                 $newId = (new ProjectTask())->add([
                     'projects_id' => $projectId,
@@ -382,7 +418,9 @@ final class RuleEngine
                     'auto_percent_done' => 0,
                     'auto_projectstates' => 0,
                 ]);
-                if (!$newId) continue;
+                if (!$newId) {
+                    continue;
+                }
                 $map[$sourceId] = (int) $newId;
                 if (isset($sourceMetas[$sourceId])) {
                     $m = $sourceMetas[$sourceId];
@@ -394,11 +432,13 @@ final class RuleEngine
                         '_current_state_id' => (int) $row['projectstates_id'],
                     ]);
                 }
-                foreach ($DB->request([
+                foreach (
+                    $DB->request([
                     'SELECT' => ['itemtype', 'items_id'],
                     'FROM' => ProjectTaskTeam::getTable(),
                     'WHERE' => ['projecttasks_id' => $sourceId],
-                ]) as $member) {
+                    ]) as $member
+                ) {
                     (new ProjectTaskTeam())->add(['projecttasks_id' => (int) $newId, 'itemtype' => $member['itemtype'], 'items_id' => (int) $member['items_id']]);
                 }
                 // rules may have stashed actions for the new task: apply them over the copied data

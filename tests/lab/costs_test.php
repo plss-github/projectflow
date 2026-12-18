@@ -1,4 +1,5 @@
 <?php
+
 // Cenário dos custos de tarefa com aprovação (GLPI 11).
 // Uso: docker compose cp tests/lab/costs_test.php glpi:/tmp/ && docker compose exec glpi php /tmp/costs_test.php <usuario_executor> <usuario_gestor>
 // O executor NÃO pode ter direito de configuração (ex.: perfil Technician); o gestor vira o responsável do projeto de teste.
@@ -15,11 +16,30 @@ use GlpiPlugin\Projectflow\Service\ProjectService;
 use GlpiPlugin\Projectflow\Service\TaskCostService;
 
 global $DB;
-if ($argc < 3) { echo "uso: php costs_test.php <usuario_executor> <usuario_gestor>\n"; exit(1); }
+if ($argc < 3) {
+    echo "uso: php costs_test.php <usuario_executor> <usuario_gestor>\n";
+    exit(1);
+}
 [$exec, $mgr] = [$argv[1], $argv[2]];
 $fails = 0;
-function check(string $l, bool $ok, $x = ''): void { global $fails; echo ($ok ? 'PASS ' : 'FAIL ') . $l . ($ok ? '' : '  -> ' . json_encode($x, JSON_UNESCAPED_UNICODE)) . "\n"; $fails += $ok ? 0 : 1; }
-function login(string $name): void { $_SESSION = []; $a = new Auth(); $a->user = new User(); if (!$a->user->getFromDBbyName($name)) { echo "usuário $name não existe\n"; exit(1); } $a->auth_succeded = true; Session::init($a); Session::changeActiveEntities(0, true); }
+function check(string $l, bool $ok, $x = ''): void
+{
+    global $fails;
+    echo ($ok ? 'PASS ' : 'FAIL ') . $l . ($ok ? '' : '  -> ' . json_encode($x, JSON_UNESCAPED_UNICODE)) . "\n";
+    $fails += $ok ? 0 : 1;
+}
+function login(string $name): void
+{
+    $_SESSION = [];
+    $a = new Auth();
+    $a->user = new User();
+    if (!$a->user->getFromDBbyName($name)) {
+        echo "usuário $name não existe\n";
+        exit(1);
+    } $a->auth_succeded = true;
+    Session::init($a);
+    Session::changeActiveEntities(0, true);
+}
 $total = static fn(int $p): float => (float) (new ProjectService())->getCosts($p)['total'];
 
 login($mgr);

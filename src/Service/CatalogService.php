@@ -21,7 +21,9 @@ class CatalogService
         'task_type' => ProjectTaskType::class,
     ];
 
-    public function __construct(private readonly MetaService $meta = new MetaService()) {}
+    public function __construct(private readonly MetaService $meta = new MetaService())
+    {
+    }
 
     public static function canManage(): bool
     {
@@ -33,7 +35,9 @@ class CatalogService
     {
         global $DB;
         $class = self::KINDS[$kind] ?? null;
-        if ($class === null) return [];
+        if ($class === null) {
+            return [];
+        }
         $table = $class::getTable();
         $rows = [];
         foreach ($DB->request(['FROM' => $table, 'ORDERBY' => $kind === 'state' ? ['is_finished ASC', 'id ASC'] : ['name ASC']]) as $row) {
@@ -54,9 +58,13 @@ class CatalogService
     public function save(string $kind, array $input): int|false
     {
         $class = self::KINDS[$kind] ?? null;
-        if ($class === null || !self::canManage()) return false;
+        if ($class === null || !self::canManage()) {
+            return false;
+        }
         $name = mb_substr(trim(strip_tags((string) ($input['name'] ?? ''))), 0, 255);
-        if ($name === '') return false;
+        if ($name === '') {
+            return false;
+        }
 
         $data = ['name' => $name, 'comment' => mb_substr(trim(strip_tags((string) ($input['comment'] ?? ''))), 0, 2000)];
         if ($kind === 'state') {
@@ -71,17 +79,25 @@ class CatalogService
         global $DB;
         if ($DB->fieldExists($table, 'entities_id')) {
             $data['entities_id'] = 0;
-            if ($DB->fieldExists($table, 'is_recursive')) $data['is_recursive'] = 1;
+            if ($DB->fieldExists($table, 'is_recursive')) {
+                $data['is_recursive'] = 1;
+            }
         }
 
         $id = (int) ($input['id'] ?? 0);
         if ($id > 0) {
-            if (!$item->getFromDB($id)) return false;
+            if (!$item->getFromDB($id)) {
+                return false;
+            }
             unset($data['entities_id'], $data['is_recursive']);
-            if (!$item->update(['id' => $id] + $data)) return false;
+            if (!$item->update(['id' => $id] + $data)) {
+                return false;
+            }
         } else {
             $id = (int) $item->add($data);
-            if ($id <= 0) return false;
+            if ($id <= 0) {
+                return false;
+            }
         }
 
         if ($kind === 'state') {
@@ -99,19 +115,27 @@ class CatalogService
     {
         global $DB;
         $class = self::KINDS[$kind] ?? null;
-        if ($class === null || !self::canManage() || $id <= 0) return 'Operação não permitida.';
+        if ($class === null || !self::canManage() || $id <= 0) {
+            return 'Operação não permitida.';
+        }
         $usage = $this->usage($kind, $id);
-        if ($usage > 0) return "Em uso por {$usage} projeto(s)/tarefa(s). Troque o valor nesses itens antes de excluir.";
+        if ($usage > 0) {
+            return "Em uso por {$usage} projeto(s)/tarefa(s). Troque o valor nesses itens antes de excluir.";
+        }
         if ($kind === 'state') {
             foreach (['default_project_state_id', 'default_task_state_id'] as $key) {
-                if (\GlpiPlugin\Projectflow\Config::int($key, 0) === $id) return 'Este é o estado inicial configurado. Escolha outro estado inicial antes de excluir.';
+                if (\GlpiPlugin\Projectflow\Config::int($key, 0) === $id) {
+                    return 'Este é o estado inicial configurado. Escolha outro estado inicial antes de excluir.';
+                }
             }
             if ($DB->tableExists('glpi_plugin_projectflow_progressrules') && countElementsInTable('glpi_plugin_projectflow_progressrules', ['projectstates_id' => $id]) > 0) {
                 return 'Há regras por andamento que levam a este estado. Ajuste as regras antes de excluir.';
             }
         }
         $item = new $class();
-        if (!$item->getFromDB($id) || !$item->delete(['id' => $id], true)) return 'Não foi possível excluir.';
+        if (!$item->getFromDB($id) || !$item->delete(['id' => $id], true)) {
+            return 'Não foi possível excluir.';
+        }
         if ($kind === 'state' && $DB->tableExists('glpi_plugin_projectflow_stateprogress')) {
             $DB->delete('glpi_plugin_projectflow_stateprogress', ['projectstates_id' => $id]);
             ReferenceService::resetCache();

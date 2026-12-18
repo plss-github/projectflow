@@ -28,7 +28,9 @@ class ProgressRuleService
     public static function ensureTable(): void
     {
         global $DB;
-        if ($DB->tableExists(self::TABLE)) return;
+        if ($DB->tableExists(self::TABLE)) {
+            return;
+        }
         $DB->doQuery("CREATE TABLE `glpi_plugin_projectflow_progressrules` (
             `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
             `name` VARCHAR(190) NOT NULL DEFAULT '',
@@ -50,7 +52,9 @@ class ProgressRuleService
     public function list(bool $onlyActive = false): array
     {
         global $DB;
-        if (!$DB->tableExists(self::TABLE)) return [];
+        if (!$DB->tableExists(self::TABLE)) {
+            return [];
+        }
         $where = $onlyActive ? ['is_active' => 1] : [];
         $states = (new ReferenceService())->getStateMap();
         $rows = [];
@@ -79,12 +83,18 @@ class ProgressRuleService
     public function save(array $input): int|string
     {
         global $DB;
-        if (!CatalogService::canManage() || !$DB->tableExists(self::TABLE)) return 'Operação não permitida.';
+        if (!CatalogService::canManage() || !$DB->tableExists(self::TABLE)) {
+            return 'Operação não permitida.';
+        }
         $min = max(0, min(100, (int) ($input['min_percent'] ?? 0)));
         $max = max(0, min(100, (int) ($input['max_percent'] ?? 100)));
-        if ($max < $min) return 'O percentual final precisa ser maior ou igual ao inicial.';
+        if ($max < $min) {
+            return 'O percentual final precisa ser maior ou igual ao inicial.';
+        }
         $stateId = max(0, (int) ($input['projectstates_id'] ?? 0));
-        if ($stateId > 0 && !isset((new ReferenceService())->getStateMap()[$stateId])) return 'Estado inválido.';
+        if ($stateId > 0 && !isset((new ReferenceService())->getStateMap()[$stateId])) {
+            return 'Estado inválido.';
+        }
         $data = [
             'name' => mb_substr(trim(strip_tags((string) ($input['name'] ?? ''))), 0, 190) ?: "{$min}% a {$max}%",
             'min_percent' => $min,
@@ -103,7 +113,9 @@ class ProgressRuleService
         }
         $id = (int) ($input['id'] ?? 0);
         if ($id > 0) {
-            if (!countElementsInTable(self::TABLE, ['id' => $id])) return 'Regra não encontrada.';
+            if (!countElementsInTable(self::TABLE, ['id' => $id])) {
+                return 'Regra não encontrada.';
+            }
             return $DB->update(self::TABLE, $data, ['id' => $id]) ? $id : 'Não foi possível salvar a regra.';
         }
         return $DB->insert(self::TABLE, $data) ? (int) $DB->insertId() : 'Não foi possível salvar a regra.';
@@ -112,18 +124,26 @@ class ProgressRuleService
     public function delete(int $id): bool
     {
         global $DB;
-        if (!CatalogService::canManage() || !$DB->tableExists(self::TABLE) || $id <= 0) return false;
+        if (!CatalogService::canManage() || !$DB->tableExists(self::TABLE) || $id <= 0) {
+            return false;
+        }
         return (bool) $DB->delete(self::TABLE, ['id' => $id]);
     }
 
     /** Hook entry point: $task has just been updated (updates/oldvalues are populated). */
     public function onTaskUpdated(ProjectTask $task): void
     {
-        if (self::$running) return;
+        if (self::$running) {
+            return;
+        }
         $updates = is_array($task->updates ?? null) ? $task->updates : [];
-        if (!in_array('percent_done', $updates, true)) return;
+        if (!in_array('percent_done', $updates, true)) {
+            return;
+        }
         $rules = $this->list(true);
-        if ($rules === []) return;
+        if ($rules === []) {
+            return;
+        }
 
         $new = (int) ($task->fields['percent_done'] ?? 0);
         $old = (int) ($task->oldvalues['percent_done'] ?? -1);
@@ -133,7 +153,9 @@ class ProgressRuleService
         try {
             $stateApplied = false;
             foreach ($rules as $rule) {
-                if ($new < $rule['min_percent'] || $new > $rule['max_percent']) continue;
+                if ($new < $rule['min_percent'] || $new > $rule['max_percent']) {
+                    continue;
+                }
 
                 if (!$stateApplied && $rule['projectstates_id'] > 0) {
                     $stateApplied = true; // first matching state rule wins
@@ -145,7 +167,9 @@ class ProgressRuleService
                 }
 
                 $entering = $old < $rule['min_percent'] || $old > $rule['max_percent'];
-                if ($entering) $this->notify($task, $rule, $new);
+                if ($entering) {
+                    $this->notify($task, $rule, $new);
+                }
             }
         } catch (\Throwable $e) {
             \Toolbox::logError('[Project Flow] progress rule: ' . $e->getMessage());
@@ -158,7 +182,9 @@ class ProgressRuleService
     {
         global $CFG_GLPI;
         // Paused project (state flagged "pausa o projeto"): no notification at all.
-        if ((new MetaService())->isProjectPaused((int) ($task->fields['projects_id'] ?? 0))) return;
+        if ((new MetaService())->isProjectPaused((int) ($task->fields['projects_id'] ?? 0))) {
+            return;
+        }
         $notifier = new NotificationService();
         $taskId = (int) $task->getID();
         $recipients = [];
@@ -168,12 +194,20 @@ class ProgressRuleService
         }
         $project = new Project();
         $hasProject = $project->getFromDB((int) ($task->fields['projects_id'] ?? 0));
-        if ($rule['notify_manager'] && $hasProject) $recipients[] = (int) ($project->fields['users_id'] ?? 0);
-        if ($rule['notify_team']) $recipients = array_merge($recipients, $notifier->taskTeamUserIds($taskId));
-        if ($rule['notify_groups_id'] > 0) $recipients = array_merge($recipients, $notifier->groupUserIds([$rule['notify_groups_id']]));
+        if ($rule['notify_manager'] && $hasProject) {
+            $recipients[] = (int) ($project->fields['users_id'] ?? 0);
+        }
+        if ($rule['notify_team']) {
+            $recipients = array_merge($recipients, $notifier->taskTeamUserIds($taskId));
+        }
+        if ($rule['notify_groups_id'] > 0) {
+            $recipients = array_merge($recipients, $notifier->groupUserIds([$rule['notify_groups_id']]));
+        }
         // Do not e-mail the person who made the change.
         $recipients = array_diff(array_unique(array_filter($recipients)), [(int) Session::getLoginUserID()]);
-        if ($recipients === []) return;
+        if ($recipients === []) {
+            return;
+        }
 
         $taskName = (string) ($task->fields['name'] ?? ('Tarefa #' . $taskId));
         $projectName = $hasProject ? (string) ($project->fields['name'] ?? '') : '';
